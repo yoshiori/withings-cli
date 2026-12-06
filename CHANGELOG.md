@@ -50,11 +50,13 @@ if you used it.
   - `oauth`: `App` (authorize URL with a random `state`, code exchange,
     refresh), `parse_redirect` (checks `state` before an `error` parameter,
     so a forged error redirect is `Error::StateMismatch`; accepts a partial
-    paste such as `<code>&state=...`), `Scope`, `TokenSet`, `TokenStore`,
-    `MemoryTokenStore`, `FileTokenStore` (atomic save, mode 0600, lock
-    file) and `RefreshingTokenSource` (saves each rotated refresh token
-    before using it, safe across processes and cancellation). `TokenSet`
-    reads the CLI's existing `tokens.json` (`expires_at` in Unix seconds).
+    paste such as `<code>&state=...`, taking only a first item without `=`
+    as the code; no error message contains the code), `Scope`, `TokenSet`,
+    `TokenStore`, `MemoryTokenStore`, `FileTokenStore` (atomic save, mode
+    0600, lock file) and `RefreshingTokenSource` (saves each rotated
+    refresh token before using it, safe across processes and
+    cancellation). `TokenSet` reads the CLI's existing `tokens.json`
+    (`expires_at` in Unix seconds).
   - `Error`, `ReauthReason`, `DecodeReason` and `JsonKind`. Every public
     enum, every struct variant and every model is `#[non_exhaustive]`.
   - A documented stability policy: semver for the crate's own API, with
