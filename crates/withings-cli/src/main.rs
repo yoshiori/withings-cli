@@ -14,6 +14,7 @@ mod login;
 mod output;
 mod plan;
 mod run;
+mod sync;
 
 use std::io::{self, BufWriter, IsTerminal as _, Write as _};
 use std::process::ExitCode;
