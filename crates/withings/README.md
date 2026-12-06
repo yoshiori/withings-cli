@@ -171,7 +171,8 @@ keeps them (mode 0600, written atomically, with a lock file), and a
   refresh, so the new tokens are saved before they are used, and processes
   sharing a token file refresh one at a time.
 - `parse_redirect` accepts the full redirect URL, its query, or a partial
-  copy such as `<code>&state=...`.
+  copy such as `<code>&state=...` (only a first item without `=` is taken
+  as the code). No error message contains the code.
 - Not implemented: PKCE (Withings documents none), and revoking a login
   (Withings' revoke call needs a signed request, not the client secret).
   Delete the stored tokens to log out.

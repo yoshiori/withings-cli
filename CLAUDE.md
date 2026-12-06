@@ -91,7 +91,7 @@ Ported from `ouraring` (oura-rs): same module split, same conventions, adapted t
 ### OAuth2 (`oauth/`)
 
 - `app.rs`: `App` (client ID, `ClientSecret`, redirect URI; endpoints overridable with `with_endpoints`, which returns `Result`) runs authorize / exchange / refresh. Token requests are form posts of `action=requesttoken` to `v2/oauth2` with the secret in the form; the answer is the envelope. Status 601 is `Error::RateLimited`, any other non-zero status `Error::OAuth { status, message }`. `REFRESH_TOKEN_REJECTED` lists the statuses that mean "log in again".
-- `state.rs`: the random `state` (`getrandom`, 256 bits, base64url), constant-time compare, `AuthorizationRequest`. `redirect.rs`: `parse_redirect`: checks `state` first (error redirects included, RFC 6749 §10.12; a forged `?error=` is `StateMismatch`), then turns an `error` parameter into `Error::AuthorizationFailed`, and accepts a full URL, `/path?query`, `?query`, the bare query, and a paste that lost `code=` (`<code>&state=...`, which a real login needed).
+- `state.rs`: the random `state` (`getrandom`, 256 bits, base64url), constant-time compare, `AuthorizationRequest`. `redirect.rs`: `parse_redirect`: checks `state` first (error redirects included, RFC 6749 §10.12; a forged `?error=` is `StateMismatch`), then turns an `error` parameter into `Error::AuthorizationFailed`, and accepts a full URL, `/path?query`, `?query`, the bare query, and a paste that lost `code=` (`<code>&state=...`, which a real login needed): only a first item with no `=` in the raw query, and only when there is no `code` parameter. A repeated-parameter error names the key only if it is in `NAMED_PARAMETERS` (any other key may be the code); no error contains the code.
 - `scope.rs`: `Scope` (`user.info`, `user.metrics`, `user.activity`, `user.sleepevents`, `Unknown`), sent comma-separated.
 - `token_set.rs`: `TokenSet` (userid, access and refresh token, `expires_at`, scope) and its stored JSON shape, pinned by a golden test (flat; only ever add optional fields). Reading also accepts the CLI's current `tokens.json` (`expires_at` in Unix seconds, `userid` a string or number); the next save writes the new shape.
 - `store.rs`: `TokenStore` (`load`, `save`, `lock` returning a `StoreLock`; default no-op lock; also for `Arc<S>`, forwarding `lock` too), `MemoryTokenStore`. `file_store.rs`: `FileTokenStore` (temp file + fsync + rename, 0600 / 0700, `File::lock` on `<path>.lock` in `spawn_blocking`).
@@ -158,7 +158,7 @@ What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; s
 - `output.rs`: `Printer` writes JSON Lines as items come and flushes at the end of each page or day (`end_batch`); `json` (one pretty array) and `table` are written by `finish`. `table` / `flatten` / `cell` are the old CLI's, unchanged. A closed pipe (`BrokenPipe`) is `Flow::Closed`: output stops quietly with exit 0.
 - `config.rs`: `Env` snapshot, config directory (`$XDG_CONFIG_HOME/withings`, else `~/.config/withings`), the `client.env` parser (a malformed line is an error naming the line number, never its content), credential resolution (environment wins), the permission warning, the secret redacted in `Debug`. Only `load` touches the disk. `WITHINGS_API_BASE_URL`, `WITHINGS_AUTHORIZE_URL`, `WITHINGS_TOKEN_URL`, `WITHINGS_NO_BROWSER` and `WITHINGS_NOW` (pins the clock) exist for the integration tests and are read from the environment only.
 - `connect.rs`: builds `App` (with endpoint overrides) and `Client` (`RefreshingTokenSource` over `FileTokenStore`, refreshing 5 minutes before expiry as the old CLI did).
-- `login.rs`: `login` (loopback listener or `--manual` paste; `parse_redirect` checks `state` and accepts a partial paste, then the code is exchanged at once and the tokens saved; default scopes `user.info,user.metrics,user.activity`; no PKCE, Withings documents none) and `logout` (deletes `tokens.json` and its `.lock`; Withings' revoke needs a signed request the library does not make).
+- `login.rs`: `login` (loopback listener or `--manual` paste; `parse_redirect` checks `state` and accepts a partial paste, then the code is exchanged at once and the tokens saved; a malformed redirect exits 1, not 2, since it is input rather than an argument; default scopes `user.info,user.metrics,user.activity`; no PKCE, Withings documents none) and `logout` (deletes `tokens.json` and its `.lock`; Withings' revoke needs a signed request the library does not make).
 - `callback.rs`: the redirect listener, ported from ouraring: binds `127.0.0.1` before the URL is shown, a hand-written request-line parser (bounded to 8 KiB, 10 s per connection), 404 for other paths, 405 / 431, overall timeout.
 - `error.rs`: `CliError`: `Usage` and the library's `InvalidArgument` exit 2, everything else 1; `ReauthRequired` / `Unauthorized` point to `withings login`, `RateLimited` explains the 10-minute polling limit and `--lastupdate`, `OAuth` suggests `withings login --manual` if it persists.
 
@@ -170,24 +170,26 @@ Output contract: data only on stdout, everything else on stderr as `withings: <w
 
 ## CLI conventions shared with ouraring-cli
 
-`withings-cli` (binary `withings`, this repository) and `ouraring-cli` (binary
-`ouraring`, oura-rs) follow one contract, so that scripts, timers and agents can
-treat them alike. The same text is kept in both repositories' CLAUDE.md; change
-it in both. `<bin>` is `withings` or `ouraring`, `<BIN>` is `WITHINGS` or
-`OURARING`.
+`withings-cli` (binary `withings`, repository withings-cli) and `ouraring-cli`
+(binary `ouraring`, repository oura-rs) follow one contract, so that scripts,
+timers and agents can treat them alike. The same text is kept in both
+repositories' CLAUDE.md; change it in both. `<bin>` is `withings` or
+`ouraring`, `<BIN>` is `WITHINGS` or `OURARING`.
 
 - **Commands.** `login` and `logout` manage the login; `raw` calls any API path
   or action with `key=value` parameters and prints the response as one JSON
   document (pretty when stdout is a terminal, compact otherwise).
 - **Days.** `--since` and `--until` take a day written exactly `YYYY-MM-DD`
-  (anything else is a usage error) in the local time zone, both included.
-  Where a command needs a range, `--until` defaults to today and `--since` to 6
-  days before `--until`: the default is the last 7 days, today included.
-  `--since` after `--until` is a usage error.
+  (anything else is a usage error). Unless a command is listed below as
+  different, they are days in the local time zone, both included, `--until`
+  defaults to today and `--since` to 6 days before `--until`: the default is
+  the last 7 days, today included. `--since` after `--until` is a usage
+  error.
 - **Output.** Data, and only data, goes to stdout; listings default to JSON
   Lines (one compact JSON object per line, flushed per page or batch).
-  Prompts, progress, warnings and errors go to stderr as
-  `<bin>: <what happened>; <what to do>`.
+  Everything else goes to stderr: errors and warnings as
+  `<bin>: <what happened>; <what to do>` (warnings as `<bin>: warning: ...`),
+  and prompts and progress messages.
 - **Exit status.** 0 on success, 1 on any failure, 2 on invalid arguments
   (clap's own errors and the CLI's usage errors alike), decided before any
   request is sent where possible.
@@ -196,31 +198,39 @@ it in both. `<bin>` is `withings` or `ouraring`, `<BIN>` is `WITHINGS` or
 - **Configuration.** `client.env` (`KEY=value` lines, `#` comments, optional
   quotes; a malformed line is an error naming its line number, never its
   content) and `tokens.json` live in `$XDG_CONFIG_HOME/<bin>` (a relative
-  `XDG_CONFIG_HOME` is ignored), else `~/.config/<bin>`. Environment variables
-  of the same names win over the file. A `client.env` that other users can
-  read or write gets a warning. `tokens.json` is mode 0600, written
-  atomically, with a `tokens.json.lock` so processes refresh one at a time;
-  new tokens are saved before they are used. `logout` deletes both files.
+  `XDG_CONFIG_HOME` is ignored), else `~/.config/<bin>`. `client.env` holds
+  the application's `<SERVICE>_CLIENT_ID`, `<SERVICE>_CLIENT_SECRET` and
+  optional `<SERVICE>_REDIRECT_URI`, where `<SERVICE>` is `WITHINGS` or
+  `OURA` (not `OURARING`); environment variables of the same names win over
+  the file. A `client.env` that other users can read or write gets a
+  warning. `tokens.json` is mode 0600, written atomically, with a
+  `tokens.json.lock` so processes refresh one at a time; new tokens are
+  saved before they are used. `logout` deletes both files.
 - **Login.** The default redirect URI is `http://localhost:8765/callback`.
   `login` binds `127.0.0.1` before it shows the URL (a busy port fails at
-  once), opens a browser unless `<BIN>_NO_BROWSER` is set, and takes `--port`,
-  `--timeout` (default 300 seconds) and `--scopes` (comma-separated; an
-  unknown name is requested as is, with a warning). `login --manual` reads
-  the redirect from stdin instead. The redirect's `state` is checked before
-  its `error` and `code`, so a forged error redirect is a state mismatch
-  (RFC 6749 §10.12).
+  once), opens a browser unless `<BIN>_NO_BROWSER` is set to a non-empty
+  value, and takes `--port`, `--timeout` (default 300 seconds) and `--scopes`
+  (comma-separated; an unknown name is requested as is, with a warning).
+  `login --manual` reads the redirect from stdin instead. It also accepts a
+  paste that lost the start of the address up to and including `code=`
+  (`<code>&state=...`): only a first item without `=` is taken as the code,
+  and only when there is no `code` parameter. The redirect's `state` is
+  checked before its `error` and `code`, so a forged error redirect is a
+  state mismatch (RFC 6749 §10.12).
 - **Testing overrides.** `<BIN>_API_BASE_URL`, `<BIN>_AUTHORIZE_URL`,
   `<BIN>_TOKEN_URL` (and any other endpoint URL), `<BIN>_NO_BROWSER` and
   `<BIN>_NOW` (an RFC 3339 instant) exist for the integration tests. They are
   read from the environment only, never from `client.env`.
 - **Secrets.** Tokens, the client secret, authorization codes (and PKCE
-  verifiers) are never printed; the integration tests check every run's
-  output for them.
+  verifiers) are never printed, not even in an error message. The
+  integration tests check every run's output for the tokens and the client
+  secret, and the login tests also for the code (and verifier).
 - **Tests.** Integration tests run the built binary (`CARGO_BIN_EXE_<bin>`)
   with a cleared environment, `HOME` / `XDG_CONFIG_HOME` in a temporary
   directory, the clock pinned with `<BIN>_NOW` where the run depends on it,
   every URL pointed at a `wiremock` server, and a timeout on every run. They
-  never reach the real API.
+  never reach the real API, except `ouraring`'s `#[ignore]`d tests, which
+  talk to Oura's sandbox and run only when asked for.
 
 Deliberate differences, each because of the API behind the tool:
 
@@ -229,13 +239,14 @@ Deliberate differences, each because of the API behind the tool:
   `activity`, `sleep`, `workouts`, `sleep-detail`, `intraday`) instead of
   `list <endpoint>`, because every Withings service takes different parameters.
   `measure` has no default range (no days means the whole history).
-- `withings` has no `sync`; `ouraring sync` keeps a local copy.
+- `withings` has no `sync`; `ouraring sync` keeps a local copy. It takes only
+  `--since` (required on a first run), otherwise starts from what is stored,
+  and files time series by UTC day. The hidden `ouraring verify` requires
+  `--since`.
 - `withings` has no PKCE and no revoke: Withings documents no PKCE, and its
   revoke call needs a signed request. `withings logout` only deletes the local
   files; `ouraring logout` revokes at Oura first.
 - `withings login` has the visible alias `auth` (the command's earlier name).
-  `withings login --manual` also accepts a partial paste that lost the start
-  of the address (`<code>&state=...`), which a real Withings login needed.
 - `withings` needs `--manual` in practice: Withings refuses `localhost`
   callback URLs, so the redirect URI is a public HTTPS page.
 

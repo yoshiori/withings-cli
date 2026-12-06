@@ -712,6 +712,7 @@ async fn manual_login_checks_the_state_of_an_error_redirect() {
     let forged = running.finish();
 
     forged.assert_failure(1, "`state` does not match");
+    forged.assert_no_secrets(&["the-code"]);
     assert!(!forged.stderr.contains("access_denied"), "{forged:#?}");
 
     let mut running = sandbox.spawn(&["login", "--manual"]);
@@ -720,6 +721,25 @@ async fn manual_login_checks_the_state_of_an_error_redirect() {
     let declined = running.finish();
 
     declined.assert_failure(1, "(access_denied)");
+    declined.assert_no_secrets(&["the-code"]);
+    assert!(!sandbox.token_file().exists());
+}
+
+/// A paste that lost `code=` and repeats the code (`<code>&<code>&state=..`)
+/// is rejected without the error naming the repeated item, which is the code.
+#[tokio::test]
+async fn manual_login_rejects_a_repeated_bare_code_without_printing_it() {
+    let server = MockServer::start().await;
+    mount_code_exchange(&server, "repeated-code", DEFAULT_REDIRECT, 0).await;
+    let sandbox = Sandbox::new(&server.uri()).with_app();
+
+    let mut running = sandbox.spawn(&["login", "--manual"]);
+    let state = state_of(&running.wait_for_stderr("/oauth2_user/authorize2?"));
+    running.write_stdin(&format!("repeated-code&repeated-code&state={state}\n"));
+    let output = running.finish();
+
+    output.assert_failure(1, "repeats a parameter");
+    output.assert_no_secrets(&["repeated-code"]);
     assert!(!sandbox.token_file().exists());
 }
 
@@ -791,7 +811,9 @@ async fn login_on_the_local_port_rejects_another_state() {
     let output = running.finish();
 
     assert!(page.starts_with("HTTP/1.1 400 "), "{page}");
+    assert!(!page.contains("listener-code"), "{page}");
     output.assert_failure(1, "`state` does not match");
+    output.assert_no_secrets(&["listener-code"]);
     assert!(!sandbox.token_file().exists());
 }
 
