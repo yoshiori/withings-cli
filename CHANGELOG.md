@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-The first release of both crates, as 0.1.0: `withings`, a new library, and
+## [0.1.0] - 2026-12-06
+
+The first release of both crates: `withings`, a new library, and
 `withings-cli`, the command-line tool rebuilt on it. Until now the CLI was a
 single crate installed from git (also numbered 0.1.0, never published); see
 [Breaking changes](#breaking-changes-since-the-unreleased-single-crate-cli)
@@ -132,3 +134,6 @@ default range (the last 7 days: `--since` 6 days before `--until`).
   instead of being skipped, and `WITHINGS_CLIENT_ID` /
   `WITHINGS_CLIENT_SECRET` are required by every data command (before,
   only when a refresh was due).
+
+[Unreleased]: https://github.com/yoshiori/withings-cli/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/yoshiori/withings-cli/releases/tag/v0.1.0
