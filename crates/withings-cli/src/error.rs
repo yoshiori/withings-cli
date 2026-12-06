@@ -30,7 +30,8 @@ impl CliError {
     pub fn exit_code(&self) -> u8 {
         match self {
             // The library only reports an invalid argument for what the user
-            // typed (the service or action of `raw`), before any request.
+            // typed (the service or action of `raw`), before any request;
+            // `login` turns a malformed pasted redirect into `Other`.
             Self::Usage(_) | Self::Withings(withings::Error::InvalidArgument { .. }) => EXIT_USAGE,
             Self::Withings(_) | Self::Other(_) => EXIT_FAILURE,
         }

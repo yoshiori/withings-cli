@@ -144,7 +144,12 @@ async fn finish(
     redirect: &str,
     store: &FileTokenStore,
 ) -> Result<String, CliError> {
-    let code = parse_redirect(redirect, request.state())?;
+    // A malformed redirect is bad input, not a bad argument: exit status 1,
+    // like any other failed login.
+    let code = parse_redirect(redirect, request.state()).map_err(|error| match error {
+        withings::Error::InvalidArgument { .. } => CliError::other(error.to_string()),
+        error => CliError::from(error),
+    })?;
     let tokens = app.exchange_code(&code).await?;
     store.save(&tokens).await?;
     Ok(tokens.userid().to_owned())
