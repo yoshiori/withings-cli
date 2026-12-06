@@ -179,6 +179,8 @@ mod tests {
             "..",
             "v2/..",
             "../measure",
+            "../v2/measure",
+            "/v2/measure",
             "measure?action=x",
             "measure#x",
             "@evil.example",

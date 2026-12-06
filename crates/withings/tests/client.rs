@@ -338,14 +338,19 @@ async fn status_601_is_returned_at_once_without_retry_or_renewal() {
         .await;
     let (client, renewals) = renewing_client(&server);
 
-    // Withings' limit is about 10 minutes, so any wait would show here.
-    let err = tokio::time::timeout(
-        Duration::from_secs(2),
-        client.raw().call("measure", "getmeas", &[]),
-    )
-    .await
-    .expect("a rate limit must not be waited out")
-    .unwrap_err();
+    // Withings' limit is about 10 minutes, so any wait would show here,
+    // whether it yields to the runtime or blocks the thread.
+    const NO_WAIT: Duration = Duration::from_secs(2);
+    let started = std::time::Instant::now();
+    let err = tokio::time::timeout(NO_WAIT, client.raw().call("measure", "getmeas", &[]))
+        .await
+        .expect("a rate limit must not be waited out")
+        .unwrap_err();
+    assert!(
+        started.elapsed() < NO_WAIT,
+        "waited {:?}",
+        started.elapsed()
+    );
 
     assert!(
         matches!(&err, Error::RateLimited { message, .. } if message == "Too Many Requests"),
