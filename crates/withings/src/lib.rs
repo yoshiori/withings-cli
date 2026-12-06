@@ -2,35 +2,32 @@
 //!
 //! This is an unofficial project and is not affiliated with Withings.
 //!
-//! **Status:** the core is in place (client, request pipeline, errors,
-//! paging, OAuth login and token refresh); typed endpoints and response
-//! models are not yet. Until they arrive, call any service through
-//! [`Client::raw`], which returns the response body as
-//! [`serde_json::Value`].
-//!
 //! # Example
 //!
-//! Read the weight measurements of the last week with an OAuth2 access
-//! token:
+//! Read the weight measurements of November with an OAuth2 access token:
 //!
 //! ```no_run
 //! # async fn run() -> withings::Result<()> {
+//! use withings::DayRange;
+//! use withings::jiff::{civil::date, tz::TimeZone};
+//! use withings::models::{MeasureCategory, MeasureType};
+//!
 //! let client = withings::Client::builder()
 //!     .access_token("my-oauth-access-token")
 //!     .user_agent("my-app/1.0")
 //!     .build()?;
-//! let since = (withings::jiff::Timestamp::now() - withings::jiff::SignedDuration::from_hours(7 * 24))
-//!     .as_second()
-//!     .to_string();
-//! // `measure getmeas` pages with `more` / `offset`; its list is `measuregrps`.
-//! let mut groups = client.raw().list(
-//!     "measure",
-//!     "getmeas",
-//!     &[("meastypes", "1"), ("category", "1"), ("startdate", &since)],
-//!     "measuregrps",
-//! );
+//! // The user's time zone, such as `TimeZone::system()` (jiff's `tz-system` feature).
+//! let tz = TimeZone::fixed(withings::jiff::tz::offset(9));
+//! let mut groups = client
+//!     .measures()
+//!     .days(DayRange::new(Some(date(2026, 11, 1)), Some(date(2026, 11, 30))))
+//!     .types([MeasureType::Weight])
+//!     .category(MeasureCategory::Real)
+//!     .list(&tz);
 //! while let Some(group) = groups.next().await? {
-//!     println!("{group}");
+//!     for measure in &group.measures {
+//!         println!("{} {}: {}", group.date, measure.r#type, measure.scaled());
+//!     }
 //! }
 //! # Ok(()) }
 //! ```
@@ -38,13 +35,36 @@
 //! For a login that lasts, run the OAuth2 flow once and let a
 //! [`oauth::RefreshingTokenSource`] keep the tokens fresh; see [`oauth`].
 //!
+//! # Endpoints
+//!
+//! | Method | Service and action | Returns | Days are sent as |
+//! |---|---|---|---|
+//! | [`Client::measures`] | `measure getmeas` | [`Pages`]`<`[`MeasureGroup`](models::MeasureGroup)`>` | Unix `startdate` / `enddate` (only the ends given) |
+//! | [`Client::activity`] | `v2/measure getactivity` | [`Pages`]`<`[`Activity`](models::Activity)`>` | `startdateymd` / `enddateymd` (always both) |
+//! | [`Client::sleep_summaries`] | `v2/sleep getsummary` | [`Pages`]`<`[`SleepSummary`](models::SleepSummary)`>` | `startdateymd` / `enddateymd` (always both) |
+//! | [`Client::workouts`] | `v2/measure getworkouts` | [`Pages`]`<`[`Workout`](models::Workout)`>` | `startdateymd` / `enddateymd` (always both) |
+//! | [`Client::sleep_segments`] | `v2/sleep get` | [`PerDay`]`<`[`SleepSegment`](models::SleepSegment)`>` | one request per sleep day, noon to noon |
+//! | [`Client::intraday_activity`] | `v2/measure getintradayactivity` | [`PerDay`]`<`[`IntradayEntry`](models::IntradayEntry)`>` | one request per calendar day |
+//! | [`Client::raw`] | any | [`serde_json::Value`] | as you pass them |
+//!
+//! Days are a [`DayRange`] of civil dates; the time zone and, where an open
+//! end must be filled, `today` are arguments, never read from the system by
+//! this crate. Data synced in from Apple Health appears only in
+//! `sleep_segments` and `intraday_activity`, not in the daily aggregates.
+//!
 //! # Overview
 //!
 //! - [`Client`] issues requests. Every Withings call is a form `POST` of an
 //!   `action` and its parameters to a service such as `measure` or
 //!   `v2/sleep`; [`Raw`] sends any of them and returns the body as JSON.
 //! - Lists are [`Pages`]: fetched lazily, following Withings' `more` /
-//!   `offset`, and stopped with an error if paging does not end.
+//!   `offset`, and stopped with an error if paging does not end. Services
+//!   that truncate long ranges are fetched one day at a time with
+//!   [`PerDay`].
+//! - [`models`] holds the response types. They keep unknown fields and codes
+//!   instead of failing, and write back exactly what Withings sent, in the
+//!   same key order; see the module for the rules and where they differ
+//!   from the spec.
 //! - Every failure is an [`Error`] whose message says what to do. Withings
 //!   puts errors in a `status` inside an HTTP 200 answer; status 401 gives
 //!   the [`TokenSource`] one chance to renew the token, and status 601 (rate
@@ -108,7 +128,8 @@ pub use raw::Raw;
 pub use unknown::{UnknownId, UnknownValue};
 
 /// The `jiff` crate, re-exported because its types appear in this crate's
-/// API ([`oauth::TokenSet::expires_at`]).
+/// API ([`oauth::TokenSet::expires_at`], [`DayRange`], the time zone of
+/// every conversion to local time).
 pub use jiff;
 
 // Compiles the README's code blocks as doctests, so the crates.io page cannot

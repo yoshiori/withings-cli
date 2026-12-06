@@ -24,7 +24,7 @@ Tests are pure. They never touch the real network or `~/.config/withings`: the C
 
 ## Architecture
 
-A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the async library the CLI will be rebuilt on (see "Library architecture" below); it has the core but no typed endpoints yet. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
+A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the async library the CLI will be rebuilt on (see "Library architecture" below); it has the core and typed endpoints for everything the CLI fetches, but the CLI does not use it yet. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
 
 - `main.rs`: the CLI definition and the I/O around it: the OAuth flow (`auth`, plus the localhost listener in `catch_redirect`) and `fresh_tokens`, which refreshes the tokens and writes them back. Every data subcommand reduces to `Vec<Value>`, and `output::render` prints it.
 - `api.rs`: HTTP. Every Withings response is an envelope `{"status": N, "body": ...}`. A non-zero `status` is an error even when the HTTP status is 200 (`body_of`). `call_all` follows pages through `more`/`offset` and stops after `MAX_PAGES`.
@@ -38,7 +38,7 @@ A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`).
 
 `sleep-detail` and `intraday` don't page. They call once per day (`params::day_windows`, then `per_day` in `main.rs`) because long `v2/sleep get` ranges come back truncated. `sleep_detail::segments` drops segments that come back twice, and `intraday::rows` turns the `series` object keyed by Unix time into rows.
 
-Adding a paged v2 endpoint usually means one more `Command` variant that calls `series(service, action, list_key, args)`. `list_key` is the array in `body` to collect: `activities` for getactivity, `series` for the others.
+In the CLI, adding a paged v2 endpoint usually means one more `Command` variant that calls `series(service, action, list_key, args)`. `list_key` is the array in `body` to collect: `activities` for getactivity, `series` for the others.
 
 ## Library architecture (`crates/withings/src/`)
 
@@ -50,10 +50,39 @@ Ported from `ouraring` (oura-rs): same module split, same conventions, adapted t
 - `error.rs`: `Error`, `ReauthReason`, `Result`. `decode_reason.rs`: `DecodeReason` / `JsonKind` (ported unchanged).
 - `pages.rs`: `Pages<T>` / `Page<T>`, the lazy pager over `more` (bool or 0/1) and `offset`. `MAX_PAGES` (100) pages, a repeated offset, or `more` without an offset end paging with `Error::InvalidResponse`; the pager is finished afterwards. Paging tests wrap calls in `within_test_timeout` so a looping pager fails instead of hanging.
 - `raw.rs`: `Raw::call(service, action, params)` → the envelope's `body` as `Value`, and `Raw::list(.., list_key)` → `Pages<Value>`. `validate_service` allows only `[v2/]name` with `name` in `[A-Za-z0-9_]+` (no `..`, no leading slash, no query); `action` and, for `list`, `offset` may not be passed as parameters.
-- `unknown.rs`: `UnknownValue`, held by `Scope::Unknown`.
+- `range.rs`: `DayRange` (inclusive civil days, either end open), `DayWindow`, `DEFAULT_SPAN_DAYS`, `SLEEP_DAY_START`, and the crate-private `timestamp_params` / `ymd_params`. The two date conventions:
+  - Unix `startdate` / `enddate` (`measure getmeas`, and per day for `v2/sleep get` and `getintradayactivity`): the start of the first day and the last second of the last day in the given `TimeZone`. A local time in a DST gap is skipped, a fold takes the earlier instant (what the CLI's chrono `earliest()` did).
+  - `startdateymd` / `enddateymd` (the paged v2 services): always both; an open end is `today`, an open start covers `DEFAULT_SPAN_DAYS`. With only `lastupdate` and no day, no dates are sent.
+  - `day_windows`: one window per day; day D starts at D 00:00 + `day_start` (`SLEEP_DAY_START` = -12 h for sleep: a sleep day is the night that ends on it) and ends one second before the next.
+- `endpoints.rs`: the typed `Client` methods and their request builders: `MeasureRequest` (`list(&tz)`), `DailyRequest<T>` (`list(today)`), `DayByDayRequest<T>` (`per_day(today, &tz)`), and `PerDay<T>` / `Day<T>`, which send one request per `DayWindow` (`startdate`, `enddate`, then `data_fields`) and consume a day only after it decoded.
+- `models/`: one file per response; see "Models" below. `wire.rs` holds the key-order machinery.
+- `offset_datetime.rs`: `OffsetDateTime` (an instant plus the offset to show it in), formatted as RFC 3339 with a numeric offset, exactly as the CLI's chrono output.
+- `spec_conformance.rs`: a `#[cfg(test)]` module (it needs the crate-private `FIELDS` / `KNOWN` lists) that reads `spec/openapi.yaml` with `yaml-rust2`; see "Spec conformance" below.
+- `unknown.rs`: `UnknownValue`, held by `Scope::Unknown`, and `UnknownId`, held by the numeric enums.
 - `oauth/`: see below.
 
-Typed endpoints and response models are milestone M2; nothing in the library knows a service's parameters yet.
+### Models (`models/`)
+
+- Structs come from `wire_model!` (in `models/mod.rs`): `#[non_exhaustive]`, `Debug, Clone, PartialEq`, public fields named after the JSON keys (`type` is `r#type`), a private `extra` map with `extra()`, and a private `KeyOrder`. Numeric codes come from `int_enum!`: known variants, `Unknown(UnknownId)`, `id`, `from_id`, `name` (`<prefix>_<id>` for unknown codes, as the CLI printed them), `FromStr` (name or any integer; `ParseNameError` lists the names), serde through the integer. No `Eq`/`Hash` on structs; no `Default`.
+- **`Serialize` writes back what was sent**, unlike ouraring: the keys in the order they arrived (recorded while deserializing, through the deserializer's own `MapAccess`, so `serde_path_to_error` paths survive), absent optional fields stay absent (no `null`s), a key sent as `null` is written as `null`, fields set later come after. Equality ignores the order. This is what lets the CLI print items as received and keep its output byte for byte. Objects nested inside `extra` are `serde_json::Map`s, ordered only with serde_json's `preserve_order` (the CLI enables it; the library does not, it is a dev-dependency feature for the tests).
+- Fields: the spec marks no response property as required. Plain (required) only where nothing works without the field and the CLI always required it: `MeasureGroup` `grpid`/`date`/`category`/`measures`, `Measure` `value`/`type`/`unit`, `SleepSegment` `startdate`/`enddate`. Everything else is `Option`. Fields whose presence depends on the device or `data_fields` (activity aggregates, summary and workout `data`, intraday values, sleep segments' `hr`/`rr`/...) are not modelled: they stay in `extra` (or `data` as a JSON object), where numbers keep their form (`0` stays `0`; a typed `f64` would write `0.0`). Integers are `i64` (`Measure::unit` is `i32`, the exponent), dates `jiff::civil::Date`, Unix times stay `i64` as sent.
+- Looser than the spec, each documented on the type: `MeasureType` keeps 182/302/303 and `SleepState` keeps 4/5/15 `Unknown`, because naming them would rename the CLI's output (`KEPT_UNKNOWN` in the conformance test); `v2/sleep get`'s `series` is an array although the spec says object; `getsummary` is paged with `offset` although the spec does not list the parameter (`PARAMETERS_NOT_IN_SPEC`).
+- Conversions that reproduce the CLI's output live next to their models: `measure::{scaled, parse_types, to_records}` (`MeasureRecord`: `date`, `grpid`, `category`, then the values sorted by name), `sleep_segment::{dedup_segments, SleepSegment::to_local_row}` (first of each (`startdate`, `enddate`, `state`, `model_id`), stable sort by (`startdate`, `model_id`); row `start`, `end`, `state` name or `null`, then the other keys as sent), `intraday::IntradayEntry::to_local_row` (`time`, then the sample as sent). The crate-private `segments_from_body` / `entries_from_body` keep the CLI's tolerance (no `series` array means no segments, non-object segments are skipped; intraday `{}`/`[]`/`null` is empty, a non-object value is an entry without values) and never put a key or value into an error.
+
+### Adding an endpoint
+
+1. Read its operation and response schema in `spec/openapi.yaml`.
+2. Add the model in `models/<name>.rs` with `wire_model!` (stable fields only, `Option` unless nothing works without it, device-dependent values left to `extra`), export it from `models/mod.rs`, and add a fake fixture in `tests/fixtures/` (with a row in its README) plus a round-trip test in `tests/fixtures.rs`.
+3. Add the `Client` method in `endpoints.rs`: a paged ymd service is `DailyRequest::new(self, service, action, list_key)`; a service that truncates ranges is a `DayByDayRequest` with a body decoder.
+4. Add a wiremock test in `tests/endpoints.rs` asserting the exact form (and the `offset` of the second page, or each day's window).
+5. Add the operation to `OPERATIONS` and the model to `models_match_their_schemas` in `spec_conformance.rs`.
+6. Update the endpoint tables in `lib.rs` and the README, and the CHANGELOG.
+
+### Fixtures and spec conformance
+
+`tests/fixtures/` holds response bodies, all hand-written with fake values from the spec's examples and the CLI's old test shapes; its `README.md` says where each came from. Never record from a real account. `tests/fixtures.rs` parses each item and checks that writing it back gives the fixture text exactly.
+
+`spec_conformance.rs` checks, as far as the Withings spec allows: each implemented operation's URL, `action`, every parameter sent and the list key; each model's fields are properties of its schema, and an instance synthesized from the schema parses, puts exactly the unmodelled properties in `extra`, and writes back unchanged; the `meastype` and sleep `state` tables equal the known codes plus `KEPT_UNKNOWN`. The spec has no `required` lists and describes some responses only in prose, so nothing stricter is checked.
 
 ### OAuth2 (`oauth/`)
 
