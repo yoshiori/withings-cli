@@ -1,0 +1,30 @@
+{
+  "series": [
+    {
+      "startdate": 1794929776,
+      "state": 2,
+      "enddate": 1794930739,
+      "model": "HealthKit step Apple Watch tracker",
+      "hr": {"1794930010": 61, "1794929900": 63},
+      "model_id": 1058
+    },
+    {
+      "startdate": 1594159200,
+      "enddate": 1594202400,
+      "state": 1,
+      "model": "Aura Sensor V2",
+      "model_id": 63,
+      "hr": {"1594159200": 60},
+      "rr": {"1594159200": 14},
+      "snoring": {"1594159200": 0},
+      "sdnn_1": {"1594159200": 42.5}
+    },
+    {
+      "startdate": 1594202400,
+      "enddate": 1594203000,
+      "state": 5,
+      "model_id": 1058
+    }
+  ],
+  "model": 32
+}

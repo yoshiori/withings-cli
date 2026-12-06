@@ -85,7 +85,9 @@ mod client;
 mod decode_reason;
 mod error;
 mod http;
+pub mod models;
 pub mod oauth;
+mod offset_datetime;
 mod pages;
 mod range;
 mod raw;
@@ -95,10 +97,11 @@ pub use auth::{AccessToken, ClientSecret, StaticToken, TokenSource};
 pub use client::{Client, ClientBuilder};
 pub use decode_reason::{DecodeReason, JsonKind};
 pub use error::{Error, ReauthReason, Result};
+pub use offset_datetime::OffsetDateTime;
 pub use pages::{Page, Pages};
 pub use range::{DEFAULT_SPAN_DAYS, DayRange, DayWindow, SLEEP_DAY_START};
 pub use raw::Raw;
-pub use unknown::UnknownValue;
+pub use unknown::{UnknownId, UnknownValue};
 
 /// The `jiff` crate, re-exported because its types appear in this crate's
 /// API ([`oauth::TokenSet::expires_at`]).

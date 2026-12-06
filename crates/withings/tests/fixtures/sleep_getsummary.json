@@ -1,0 +1,26 @@
+{
+  "series": [
+    {
+      "id": 12345,
+      "timezone": "Europe/Paris",
+      "model": 32,
+      "model_id": 63,
+      "hash_deviceid": "892359876fd8805ac45bab078c4828692f0276b1",
+      "startdate": 1594245600,
+      "enddate": 1594257200,
+      "date": "2020-07-09",
+      "data": {
+        "total_sleep_time": 10800,
+        "sleep_efficiency": 0.9,
+        "hr_average": 60,
+        "night_events": {"1": [0], "4": [4860, 11640]},
+        "sleep_score": 80
+      },
+      "created": 1594257200,
+      "completed": true,
+      "modified": 1594257200
+    }
+  ],
+  "more": false,
+  "offset": 0
+}

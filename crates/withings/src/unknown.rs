@@ -59,3 +59,50 @@ impl fmt::Display for UnknownValue {
         f.write_str(&self.0)
     }
 }
+
+/// A numeric code this version of the crate does not know, as held by the
+/// `Unknown` variant of every numeric enum (such as
+/// [`MeasureType`](crate::models::MeasureType)).
+///
+/// It can only be obtained by parsing, and parsing never puts a known code
+/// here, so an `Unknown` never equals a named variant in disguise. Read the
+/// code with [`id`](Self::id).
+///
+/// A code that is `Unknown` today may become a named variant in a minor
+/// release. Code that must keep working across such a release compares the
+/// enum's `id()` instead of matching on the value inside `Unknown`.
+///
+/// ```
+/// use withings::models::MeasureType;
+///
+/// match MeasureType::from_id(999) {
+///     MeasureType::Unknown(code) => assert_eq!(code.id(), 999),
+///     other => panic!("{other:?} is not unknown"),
+/// }
+/// ```
+///
+/// There is no public constructor:
+///
+/// ```compile_fail
+/// let fake = withings::UnknownId(1);
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct UnknownId(i64);
+
+impl UnknownId {
+    /// Only parsing creates one; callers make sure `id` is not known.
+    pub(crate) fn new(id: i64) -> Self {
+        Self(id)
+    }
+
+    /// The code as Withings sent it.
+    pub fn id(&self) -> i64 {
+        self.0
+    }
+}
+
+impl fmt::Display for UnknownId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}

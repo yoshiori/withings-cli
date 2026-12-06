@@ -27,6 +27,9 @@ default = ["rustls"]
 rustls = ["reqwest/rustls"]
 
 [dev-dependencies]
+# Nested JSON objects keep their key order only with this feature; the tests
+# compare serialized output with fixtures byte for byte.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6.5"

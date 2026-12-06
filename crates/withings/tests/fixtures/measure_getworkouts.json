@@ -1,0 +1,30 @@
+{
+  "series": [
+    {
+      "id": 12345,
+      "category": 36,
+      "timezone": "Europe/Paris",
+      "model": 59,
+      "attrib": 7,
+      "startdate": 1594245600,
+      "enddate": 1594257200,
+      "date": "2020-07-09",
+      "deviceid": "892359876fd8805ac45bab078c4828692f0276b1",
+      "data": {
+        "calories": 500,
+        "intensity": 30,
+        "manual_distance": 0,
+        "manual_calories": 0,
+        "hr_average": 120,
+        "hr_min": 80,
+        "hr_max": 160,
+        "steps": 4000,
+        "distance": 2800,
+        "elevation": 3
+      },
+      "modified": 1594257200
+    }
+  ],
+  "more": false,
+  "offset": 0
+}
