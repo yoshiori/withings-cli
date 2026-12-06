@@ -15,6 +15,7 @@ use crate::error::CliError;
 use crate::login::{self, LoginOptions};
 use crate::output::{DEFAULT_FORMAT, Printer};
 use crate::plan::{self, Daily, Days};
+use crate::sync;
 
 /// What the commands need from the outside world, captured once in `main`.
 #[derive(Debug, Clone)]
@@ -108,6 +109,31 @@ pub async fn run(cli: Cli, ctx: &Context, io: Io<'_>) -> Result<(), CliError> {
                 printer,
             )
             .await
+        }
+        Command::Sync {
+            out,
+            days,
+            since,
+            only,
+            quiet,
+        } => {
+            // Usage errors first, before the directory is created or locked.
+            if cli.format.is_some() {
+                return Err(CliError::usage(
+                    "sync writes JSON Lines files and prints nothing; leave out -f",
+                ));
+            }
+            let parts = sync::plan::select(&only)?;
+            let options = sync::plan::Options { since, days };
+            sync::plan::check_options(options, ctx.today)?;
+            let out = sync::open(&out)?;
+            let planned = sync::prepare(&out, &parts, options, ctx.today)?;
+            let client = client(&ctx.env, stderr)?;
+            let clock = sync::Clock {
+                today: ctx.today,
+                tz: &ctx.tz,
+            };
+            sync::run(&client, &out, planned, clock, quiet, stderr).await
         }
         Command::Raw {
             service,
