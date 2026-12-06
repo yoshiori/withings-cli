@@ -6,14 +6,21 @@ use crate::{Error, Result};
 /// Only parses the query of a bare `code=..&state=..` string.
 const PLACEHOLDER_BASE: &str = "http://localhost/";
 
+/// The parameters a repeated-parameter error may name: the ones Withings'
+/// redirect carries (`code`, `state`) and the OAuth error ones. Any other
+/// key may be a code that lost its `code=` (`<code>&<code>&state=..`), so it
+/// is not named.
+const NAMED_PARAMETERS: [&str; 4] = ["code", "state", "error", "error_description"];
+
 /// Extracts the authorization `code` from the redirect that ends a login.
 ///
 /// `redirect` may be the full redirect URL, a path with its query (what a
 /// local listener sees, `/callback?code=..&state=..`), the query
 /// (`?code=..&state=..`), the query without `?`, or a partial copy that
 /// lost the `code=` key (`<code>&state=..`): copying from the address bar
-/// often loses the start of the URL. Values are percent-decoded. This
-/// function is pure: it sends nothing.
+/// often loses the start of the URL. Only a first item without `=` is taken
+/// as the code, and only when there is no `code` parameter. Values are
+/// percent-decoded. This function is pure: it sends nothing.
 ///
 /// # Errors
 ///
@@ -31,6 +38,8 @@ const PLACEHOLDER_BASE: &str = "http://localhost/";
 ///    `error_description`, if any.
 /// 4. A missing or empty `code` is [`Error::InvalidArgument`].
 ///
+/// No error message contains the code.
+///
 /// ```
 /// use withings::oauth::parse_redirect;
 ///
@@ -45,8 +54,8 @@ pub fn parse_redirect(redirect: &str, expected_state: &str) -> Result<String> {
             "the expected OAuth state is empty; pass AuthorizationRequest::state of this login",
         ));
     }
-    let pairs = query_pairs(redirect.trim())?;
-    let params = unique(&pairs)?;
+    let query = parse_query(redirect.trim())?;
+    let params = &query.params;
     // The state comes first, error redirects included (RFC 6749 §10.12):
     // otherwise anyone could end a login with a forged `?error=...`.
     let state_matches = params
@@ -57,20 +66,12 @@ pub fn parse_redirect(redirect: &str, expected_state: &str) -> Result<String> {
     }
     if let Some(error) = params.get("error") {
         return Err(Error::AuthorizationFailed {
-            error: (*error).to_owned(),
-            description: params.get("error_description").map(|d| (*d).to_owned()),
+            error: error.clone(),
+            description: params.get("error_description").cloned(),
         });
     }
-    let code = match params.get("code") {
-        Some(code) => Some(*code),
-        // A bare first item (`<code>&state=...`) is the code without its key.
-        None => pairs
-            .first()
-            .filter(|(key, value)| value.is_empty() && !key.is_empty())
-            .map(|(key, _)| key.as_str()),
-    };
-    match code {
-        Some(code) if !code.is_empty() => Ok(code.to_owned()),
+    match params.get("code").or(query.bare_first.as_ref()) {
+        Some(code) if !code.is_empty() => Ok(code.clone()),
         _ => Err(Error::invalid_argument(
             "the redirect has no `code` parameter; paste the whole URL the browser was sent \
              to after approving access",
@@ -78,8 +79,15 @@ pub fn parse_redirect(redirect: &str, expected_state: &str) -> Result<String> {
     }
 }
 
-/// The query's parameters in order, percent-decoded.
-fn query_pairs(redirect: &str) -> Result<Vec<(String, String)>> {
+struct Query {
+    /// Every parameter, percent-decoded; a bare item is a key with an empty value.
+    params: HashMap<String, String>,
+    /// The first item if it has no `=` (`abc` in `abc&state=..`), decoded:
+    /// the code of a copy that lost `code=`.
+    bare_first: Option<String>,
+}
+
+fn parse_query(redirect: &str) -> Result<Query> {
     let unparseable = || {
         Error::invalid_argument(
             "the redirect is neither a URL nor a query string; paste the whole URL the browser \
@@ -100,20 +108,34 @@ fn query_pairs(redirect: &str) -> Result<Vec<(String, String)>> {
     };
     let url =
         reqwest::Url::parse(&format!("{PLACEHOLDER_BASE}?{query}")).map_err(|_| unparseable())?;
-    Ok(url.query_pairs().into_owned().collect())
-}
-
-fn unique(pairs: &[(String, String)]) -> Result<HashMap<&str, &str>> {
+    // Inspect the raw item: decoded, `abc=` and `abc` look the same.
+    let first_is_bare = url
+        .query()
+        .and_then(|query| query.split('&').next())
+        .is_some_and(|first| !first.is_empty() && !first.contains('='));
     let mut params = HashMap::new();
-    for (key, value) in pairs {
-        if params.insert(key.as_str(), value.as_str()).is_some() {
-            return Err(Error::invalid_argument(format!(
-                "the redirect repeats the `{key}` parameter; paste the URL exactly as the browser \
-                 shows it"
-            )));
+    let mut bare_first = None;
+    for (index, (key, value)) in url.query_pairs().enumerate() {
+        if index == 0 && first_is_bare {
+            bare_first = Some(key.clone().into_owned());
+        }
+        if params
+            .insert(key.clone().into_owned(), value.into_owned())
+            .is_some()
+        {
+            let message = if NAMED_PARAMETERS.contains(&key.as_ref()) {
+                format!(
+                    "the redirect repeats the `{key}` parameter; paste the URL exactly as the \
+                     browser shows it"
+                )
+            } else {
+                "the redirect repeats a parameter; paste the URL exactly as the browser shows it"
+                    .to_owned()
+            };
+            return Err(Error::invalid_argument(message));
         }
     }
-    Ok(params)
+    Ok(Query { params, bare_first })
 }
 
 #[cfg(test)]
@@ -139,16 +161,88 @@ mod tests {
 
     #[test]
     fn accepts_a_copy_that_lost_the_code_key() {
-        // What a user really pasted: the address bar copy started inside
-        // the query.
+        // What a user really pasted: the copy from the address bar started
+        // inside the query, after `?code=`.
+        for input in [
+            "abc&state=expected-state",
+            "  abc&state=expected-state\n",
+            "?abc&state=expected-state",
+            "abc&state=expected-state#fragment",
+        ] {
+            assert_eq!(parse_redirect(input, STATE).unwrap(), "abc", "{input}");
+        }
         assert_eq!(
-            parse_redirect("abc&state=expected-state\n", STATE).unwrap(),
-            "abc"
+            parse_redirect("a%2Fb&state=expected-state", STATE).unwrap(),
+            "a/b"
         );
+    }
+
+    #[test]
+    fn a_code_parameter_wins_over_a_bare_first_item() {
         assert_eq!(
-            parse_redirect("abc&state=expected-state", STATE).unwrap(),
-            "abc"
+            parse_redirect("abc&code=def&state=expected-state", STATE).unwrap(),
+            "def"
         );
+    }
+
+    /// Only the first item can be the code that lost its key: a bare item
+    /// elsewhere, or a first item with `=`, is not taken as the code.
+    #[test]
+    fn other_bare_items_are_not_the_code() {
+        for input in [
+            "state=expected-state&abc",
+            "&state=expected-state",
+            "&abc&state=expected-state",
+            "abc=&state=expected-state",
+            "=abc&state=expected-state",
+            "http://localhost:8765/callback?abc=&state=expected-state",
+            "/callback?state=expected-state&abc",
+        ] {
+            let err = parse_redirect(input, STATE).unwrap_err();
+            assert!(
+                matches!(err, Error::InvalidArgument { .. }),
+                "{input}: {err:?}"
+            );
+            assert!(err.to_string().contains("code"), "{err}");
+        }
+    }
+
+    /// The state is checked before a bare first item is taken as the code.
+    #[test]
+    fn a_copy_that_lost_the_code_key_still_needs_the_state() {
+        for input in [
+            "abc",
+            "abc&state=other",
+            "abc&state=",
+            "abc&error=access_denied",
+            "abc&error=access_denied&state=other",
+        ] {
+            let err = parse_redirect(input, STATE).unwrap_err();
+            assert!(
+                matches!(err, Error::StateMismatch { .. }),
+                "{input}: {err:?}"
+            );
+        }
+        let err =
+            parse_redirect("abc&error=access_denied&state=expected-state", STATE).unwrap_err();
+        assert!(
+            matches!(&err, Error::AuthorizationFailed { error, .. } if error == "access_denied"),
+            "{err:?}"
+        );
+    }
+
+    #[test]
+    fn a_repeated_parameter_after_a_bare_first_item_is_rejected() {
+        for input in [
+            "abc&state=expected-state&state=expected-state",
+            "abc&abc&state=expected-state",
+        ] {
+            let err = parse_redirect(input, STATE).unwrap_err();
+            assert!(
+                matches!(err, Error::InvalidArgument { .. }),
+                "{input}: {err:?}"
+            );
+        }
     }
 
     #[test]
@@ -235,6 +329,10 @@ mod tests {
     fn repeated_parameters_are_rejected() {
         let err = parse_redirect("code=a&code=b&state=expected-state", STATE).unwrap_err();
         assert!(matches!(err, Error::InvalidArgument { .. }), "{err:?}");
+        assert!(
+            err.to_string().contains("repeats the `code` parameter"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -250,10 +348,13 @@ mod tests {
         for input in [
             "code=secret-code-123&state=wrong",
             "secret-code-123&state=wrong",
+            "secret-code-123&secret-code-123&state=expected-state",
+            "secret-code-123&error=access_denied&state=expected-state",
+            "state=expected-state&secret-code-123&secret-code-123",
         ] {
             let err = parse_redirect(input, STATE).unwrap_err();
-            assert!(!err.to_string().contains("secret-code-123"));
-            assert!(!format!("{err:?}").contains("secret-code-123"));
+            assert!(!err.to_string().contains("secret-code-123"), "{input}");
+            assert!(!format!("{err:?}").contains("secret-code-123"), "{input}");
         }
     }
 }
