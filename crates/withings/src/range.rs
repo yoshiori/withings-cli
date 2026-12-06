@@ -82,6 +82,40 @@ impl DayRange {
         (since, until)
     }
 
+    /// The day parameters of the paged v2 services that take days
+    /// (`v2/measure getactivity` and `getworkouts`, `v2/sleep getsummary`),
+    /// exactly as [`DailyRequest`](crate::DailyRequest) sends them:
+    /// `startdateymd` and `enddateymd` from [`days`](Self::days), then
+    /// `lastupdate` (Unix seconds) if given. With `lastupdate` and an
+    /// [open](Self::is_open) range, only `lastupdate` is sent: Withings
+    /// documents it as the alternative to the dates.
+    ///
+    /// For building a [`Raw`](crate::Raw) request that must send the same form
+    /// as the typed call, such as to print the items exactly as received.
+    ///
+    /// ```
+    /// use withings::DayRange;
+    /// use withings::jiff::{Timestamp, civil::date};
+    ///
+    /// let today = date(2026, 11, 17);
+    /// let since = DayRange::new(Some(date(2026, 11, 1)), None);
+    /// assert_eq!(
+    ///     since.ymd_params(None, today),
+    ///     [
+    ///         ("startdateymd".to_owned(), "2026-11-01".to_owned()),
+    ///         ("enddateymd".to_owned(), "2026-11-17".to_owned()),
+    ///     ]
+    /// );
+    /// let lastupdate = Timestamp::from_second(1_794_870_000).unwrap();
+    /// assert_eq!(
+    ///     DayRange::default().ymd_params(Some(lastupdate), today),
+    ///     [("lastupdate".to_owned(), "1794870000".to_owned())]
+    /// );
+    /// ```
+    pub fn ymd_params(&self, lastupdate: Option<Timestamp>, today: Date) -> Vec<(String, String)> {
+        ymd_params(self, lastupdate, today)
+    }
+
     /// One window per day of [`days`](Self::days): day D starts at D 00:00
     /// plus `day_start` in `tz` and ends one second before the next day
     /// starts, so the windows of consecutive days neither overlap nor leave a
@@ -274,6 +308,25 @@ mod tests {
             timestamp_params(&DayRange::default(), None, &TimeZone::UTC),
             pairs(&[])
         );
+    }
+
+    #[test]
+    fn the_public_ymd_params_are_what_daily_requests_send() {
+        let today = day("2026-11-17");
+        let lastupdate = Some(Timestamp::from_second(1_794_870_000).unwrap());
+        for range in [
+            DayRange::default(),
+            range(Some("2026-11-01"), None),
+            range(None, Some("2026-11-10")),
+            range(Some("2026-11-01"), Some("2026-11-03")),
+        ] {
+            for lastupdate in [None, lastupdate] {
+                assert_eq!(
+                    range.ymd_params(lastupdate, today),
+                    ymd_params(&range, lastupdate, today)
+                );
+            }
+        }
     }
 
     #[test]

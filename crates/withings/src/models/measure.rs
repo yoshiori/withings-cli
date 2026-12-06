@@ -334,6 +334,15 @@ mod tests {
     }
 
     #[test]
+    fn scaling_rounds_to_nearest_not_down() {
+        // 29 * 0.01 * 100 is just below 29 in f64, so truncating instead of
+        // rounding would print 0.28.
+        assert!(29f64 * 10f64.powi(-2) * 100.0 < 29.0);
+        assert_eq!(scaled(29, -2), 0.29);
+        assert_eq!(scaled(116, -2), 1.16);
+    }
+
+    #[test]
     fn names_known_and_unknown_types() {
         assert_eq!(MeasureType::from_id(1).name(), "weight");
         assert_eq!(MeasureType::from_id(76).name(), "muscle_mass");
