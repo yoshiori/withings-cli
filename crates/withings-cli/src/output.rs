@@ -86,11 +86,29 @@ impl<'a> Printer<'a> {
     }
 }
 
+/// `value` as one line of JSON Lines, without the newline: compact, keys in
+/// the order they were inserted (or received).
+pub fn json_line(value: &Value) -> Result<String, CliError> {
+    serde_json::to_string(value).map_err(serialize_error)
+}
+
 /// Writes `value` as compact JSON on its own line (JSON Lines). Not flushed.
 pub fn write_line(out: &mut dyn Write, value: &Value) -> Result<Flow, CliError> {
-    let mut line = serde_json::to_vec(value).map_err(serialize_error)?;
+    let mut line = json_line(value)?.into_bytes();
     line.push(b'\n');
     io_flow(out.write_all(&line))
+}
+
+/// The bytes `-f jsonl` prints for `rows`: what `sync` writes into a file
+/// that must equal a command's output.
+pub fn jsonl_bytes(rows: Vec<Value>) -> Result<Vec<u8>, CliError> {
+    let mut bytes = Vec::new();
+    let mut printer = Printer::new(Format::Jsonl, &mut bytes);
+    for row in rows {
+        let _ = printer.push(row)?;
+    }
+    let _ = printer.finish()?;
+    Ok(bytes)
 }
 
 /// Writes `value` as one JSON document, pretty-printed if `pretty`, and

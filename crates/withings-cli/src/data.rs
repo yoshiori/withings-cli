@@ -1,25 +1,28 @@
 //! The data commands: fetch and print.
+//!
+//! The rows of `measure`, `sleep-detail` and `intraday` are produced here
+//! once, for the commands and for `sync`, so that the files `sync` writes are
+//! byte for byte what the commands print with `-f jsonl`.
 
 use std::io::Write;
 
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
 use serde_json::Value;
-use withings::models::{dedup_segments, to_records};
-use withings::{Client, DayRange};
+use withings::models::{IntradayEntry, SleepSegment, dedup_segments, to_records};
+use withings::{Client, DayRange, Pages, PerDay};
 
 use crate::error::CliError;
 use crate::output::{self, Flow, Format, Printer};
 use crate::plan::{ListPlan, MeasurePlan, Params};
 
-/// `measure`: every group, flattened to records sorted by time, so the
-/// whole list is fetched before anything is printed.
-pub async fn measure(
+/// Every measure group of `plan` as the records `measure` prints, sorted by
+/// time, so the whole list is fetched first.
+pub async fn measure_rows(
     client: &Client,
     plan: &MeasurePlan,
     tz: &TimeZone,
-    mut printer: Printer<'_>,
-) -> Result<(), CliError> {
+) -> Result<Vec<Value>, CliError> {
     let mut request = client.measures().days(plan.days);
     if let Some(lastupdate) = plan.lastupdate {
         request = request.lastupdate(lastupdate);
@@ -31,29 +34,44 @@ pub async fn measure(
         request = request.category(category);
     }
     let groups = request.list(tz).all().await?;
-    for record in to_records(&groups, tz) {
-        let value = serde_json::to_value(&record).map_err(|e| {
-            CliError::other(format!("could not format a measure group as JSON ({e})"))
-        })?;
-        if printer.push(value)? == Flow::Closed {
-            return Ok(());
-        }
-    }
-    let _ = printer.finish()?;
-    Ok(())
+    to_records(&groups, tz)
+        .iter()
+        .map(|record| {
+            serde_json::to_value(record).map_err(|e| {
+                CliError::other(format!("could not format a measure group as JSON ({e})"))
+            })
+        })
+        .collect()
 }
 
-/// `activity`, `sleep`, `workouts`: each item exactly as received, page by
-/// page.
+/// `measure`.
+pub async fn measure(
+    client: &Client,
+    plan: &MeasurePlan,
+    tz: &TimeZone,
+    printer: Printer<'_>,
+) -> Result<(), CliError> {
+    print_all(measure_rows(client, plan, tz).await?, printer)
+}
+
+/// The pages of `activity`, `sleep` or `workouts`, each item exactly as
+/// received.
+pub fn list_pages(client: &Client, plan: &ListPlan) -> Pages<Value> {
+    client.raw().list(
+        plan.service,
+        plan.action,
+        &borrowed(&plan.params),
+        plan.list_key,
+    )
+}
+
+/// `activity`, `sleep`, `workouts`: printed page by page.
 pub async fn list(
     client: &Client,
     plan: &ListPlan,
     mut printer: Printer<'_>,
 ) -> Result<(), CliError> {
-    let params = borrowed(&plan.params);
-    let mut pages = client
-        .raw()
-        .list(plan.service, plan.action, &params, plan.list_key);
+    let mut pages = list_pages(client, plan);
     while let Some(page) = pages.next_page().await? {
         for item in page.into_items() {
             if printer.push(item)? == Flow::Closed {
@@ -68,28 +86,65 @@ pub async fn list(
     Ok(())
 }
 
-/// `sleep-detail`: every day is fetched first, because a segment that
-/// spans two days comes back twice and the segments are sorted across days.
+/// The sleep segments of `days`, one request per sleep day.
+pub fn sleep_days(
+    client: &Client,
+    days: DayRange,
+    fields: Option<&str>,
+    today: Date,
+    tz: &TimeZone,
+) -> PerDay<SleepSegment> {
+    let mut request = client.sleep_segments().days(days);
+    if let Some(fields) = fields {
+        request = request.data_fields(fields);
+    }
+    request.per_day(today, tz)
+}
+
+/// The rows of `sleep-detail` for `segments`: a segment returned twice (a
+/// segment that spans two days comes back for both) once, oldest first.
+pub fn sleep_rows(segments: Vec<SleepSegment>, tz: &TimeZone) -> Result<Vec<Value>, CliError> {
+    dedup_segments(segments)
+        .iter()
+        .map(|segment| Ok(Value::Object(segment.to_local_row(tz)?)))
+        .collect()
+}
+
+/// `sleep-detail`: every day is fetched first, because the segments are
+/// deduplicated and sorted across days.
 pub async fn sleep_detail(
     client: &Client,
     days: DayRange,
     fields: Option<&str>,
     today: Date,
     tz: &TimeZone,
-    mut printer: Printer<'_>,
+    printer: Printer<'_>,
 ) -> Result<(), CliError> {
-    let mut request = client.sleep_segments().days(days);
+    let segments = sleep_days(client, days, fields, today, tz).all().await?;
+    print_all(sleep_rows(segments, tz)?, printer)
+}
+
+/// The intraday samples of `days`, one request per day.
+pub fn intraday_days(
+    client: &Client,
+    days: DayRange,
+    fields: Option<&str>,
+    today: Date,
+    tz: &TimeZone,
+) -> PerDay<IntradayEntry> {
+    let mut request = client.intraday_activity().days(days);
     if let Some(fields) = fields {
         request = request.data_fields(fields);
     }
-    let segments = request.per_day(today, tz).all().await?;
-    for segment in dedup_segments(segments) {
-        if printer.push(Value::Object(segment.to_local_row(tz)?))? == Flow::Closed {
-            return Ok(());
-        }
-    }
-    let _ = printer.finish()?;
-    Ok(())
+    request.per_day(today, tz)
+}
+
+/// The rows of `intraday` for one day's entries.
+pub fn intraday_rows(entries: &[IntradayEntry], tz: &TimeZone) -> Vec<Value> {
+    entries
+        .iter()
+        .map(|entry| Value::Object(entry.to_local_row(tz)))
+        .collect()
 }
 
 /// `intraday`: printed day by day.
@@ -101,18 +156,24 @@ pub async fn intraday(
     tz: &TimeZone,
     mut printer: Printer<'_>,
 ) -> Result<(), CliError> {
-    let mut request = client.intraday_activity().days(days);
-    if let Some(fields) = fields {
-        request = request.data_fields(fields);
-    }
-    let mut per_day = request.per_day(today, tz);
+    let mut per_day = intraday_days(client, days, fields, today, tz);
     while let Some(day) = per_day.next_day().await? {
-        for entry in day.items() {
-            if printer.push(Value::Object(entry.to_local_row(tz)))? == Flow::Closed {
+        for row in intraday_rows(day.items(), tz) {
+            if printer.push(row)? == Flow::Closed {
                 return Ok(());
             }
         }
         if printer.end_batch()? == Flow::Closed {
+            return Ok(());
+        }
+    }
+    let _ = printer.finish()?;
+    Ok(())
+}
+
+fn print_all(rows: Vec<Value>, mut printer: Printer<'_>) -> Result<(), CliError> {
+    for row in rows {
+        if printer.push(row)? == Flow::Closed {
             return Ok(());
         }
     }

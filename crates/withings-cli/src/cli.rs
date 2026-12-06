@@ -1,9 +1,12 @@
 //! Command-line arguments. The help texts are the user documentation.
 
+use std::path::PathBuf;
+
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use jiff::civil::Date;
 
 use crate::output::Format;
+use crate::sync::plan::{DEFAULT_DAYS, MAX_DAYS};
 
 const AFTER_HELP: &str = "\
 Configuration:
@@ -188,7 +191,82 @@ pub enum Command {
         #[arg(value_name = "KEY=VALUE")]
         params: Vec<String>,
     },
+
+    /// Keep a local copy of your Withings data as JSON Lines files
+    ///
+    /// Fetches measurements, sleep segments, intraday samples, daily
+    /// activity and workouts into DIR, merging with what is stored. Nothing
+    /// is printed on stdout; stderr gets one line per part and a summary.
+    #[command(after_help = SYNC_AFTER_HELP)]
+    Sync {
+        /// The directory to keep the files in (created if missing)
+        #[arg(long, value_name = "DIR")]
+        out: PathBuf,
+
+        /// Refetch sleep and intraday for this many days through today
+        #[arg(long, value_name = "N", default_value_t = DEFAULT_DAYS, value_parser = clap::value_parser!(u32).range(1..=i64::from(MAX_DAYS)))]
+        days: u32,
+
+        /// First day, YYYY-MM-DD: required on the first sync of activity and
+        /// workouts; otherwise it only moves the start earlier (backfill),
+        /// sleep and intraday included
+        #[arg(long, value_name = "DATE", value_parser = parse_date)]
+        since: Option<Date>,
+
+        /// Sync only these parts, comma-separated: measurements, sleep,
+        /// intraday, activity, workouts [default: all]
+        #[arg(long, value_name = "NAMES", value_delimiter = ',')]
+        only: Vec<String>,
+
+        /// Print nothing when every part succeeds (failures are still
+        /// reported)
+        #[arg(long, short)]
+        quiet: bool,
+    },
 }
+
+const SYNC_AFTER_HELP: &str = "\
+Files (new directories 0700, written files 0600; an existing directory keeps
+its mode):
+  <DIR>/measurements.jsonl         every measure group, exactly as
+                                   `measure --all --category all -f jsonl`
+  <DIR>/sleep/YYYY-MM-DD.jsonl     the night ending on that day, exactly as
+                                   `sleep-detail --since D --until D -f jsonl`
+  <DIR>/intraday/YYYY-MM-DD.jsonl  that day, exactly as
+                                   `intraday --since D --until D -f jsonl`
+  <DIR>/activity.jsonl             v2/measure getactivity, one line per item
+                                   as Withings sent it, sorted by date
+  <DIR>/workouts.jsonl             v2/measure getworkouts, one line per id as
+                                   Withings sent it, sorted by date,
+                                   startdate, then id
+
+What is fetched:
+  measurements: the whole history every run, replacing the file (so edits
+  and deletions in the app show up); an empty history keeps the file and
+  fails the part.
+  sleep, intraday: the last --days days (default 3) through today, one
+  request per day; --since reaches further back. A day without data writes
+  nothing and leaves an existing file alone.
+  activity, workouts: the first run from --since, later runs from 7 days
+  before the newest stored date, through today. activity is fetched 180
+  days per request (Withings answers longer ranges with two differing items
+  per day); workouts in one range. Inside the requested days, activity is
+  replaced by what Withings returns; workouts merge by id. Stored lines of
+  other days stay as they are.
+
+Safety:
+  Every file is replaced atomically, and only when its bytes change. A run
+  holds a lock on <DIR>/.withings-sync.lock; a second run fails at once. A
+  part that fails is reported and its files are left as they were; the
+  others still sync and the exit status is 1. Withings' rate limit or a
+  missing or rejected login stops the run. A first run of activity or
+  workouts without --since fails that part, or the whole command (exit 2)
+  when every selected part needs --since.
+
+Examples:
+  withings sync --out ~/withings --since 2026-01-01   # first run
+  withings sync --out ~/withings --quiet              # from a timer
+  withings sync --out ~/withings --only sleep,intraday --since 2026-09-01";
 
 /// `--category` of `measure`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -351,6 +429,48 @@ mod tests {
     }
 
     #[test]
+    fn sync_options_parse() {
+        let Command::Sync {
+            out,
+            days,
+            since,
+            only,
+            quiet,
+        } = parse(&[
+            "sync",
+            "--out",
+            "/data/withings",
+            "--since",
+            "2026-11-01",
+            "--only",
+            "sleep,workouts",
+            "--days",
+            "5",
+            "-q",
+        ])
+        .unwrap()
+        .command
+        else {
+            panic!("not sync");
+        };
+        assert_eq!(out, PathBuf::from("/data/withings"));
+        assert_eq!(since, Some(date(2026, 11, 1)));
+        assert_eq!(only, ["sleep", "workouts"]);
+        assert_eq!(days, 5);
+        assert!(quiet);
+        let Command::Sync { days, only, .. } = parse(&["sync", "--out", "d"]).unwrap().command
+        else {
+            panic!("not sync");
+        };
+        assert_eq!(days, 3);
+        assert!(only.is_empty());
+        assert!(parse(&["sync"]).is_err());
+        assert!(parse(&["sync", "--out", "d", "--days", "0"]).is_err());
+        assert!(parse(&["sync", "--out", "d", "--days", "3661"]).is_err());
+        assert!(parse(&["sync", "--out", "d", "--days", "3660"]).is_ok());
+    }
+
+    #[test]
     fn every_data_command_keeps_its_name() {
         for name in [
             "measure",
@@ -363,6 +483,7 @@ mod tests {
             assert!(parse(&[name]).is_ok(), "{name}");
         }
         assert!(parse(&["raw", "measure", "getmeas", "a=b"]).is_ok());
+        assert!(parse(&["sync", "--out", "d"]).is_ok());
         assert!(parse(&["logout"]).is_ok());
     }
 }

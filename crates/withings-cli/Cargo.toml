@@ -26,7 +26,7 @@ jiff = "1.1.0"
 # sent them, which the output has always done and its readers rely on.
 serde_json = { version = "1.0.154", features = ["preserve_order"] }
 tokio = { version = "1.54.1", features = ["rt", "net", "io-util", "time"] }
-withings = { version = "0.1.0", path = "../withings" }
+withings = { version = "0.2.0", path = "../withings" }
 
 [dev-dependencies]
 tempfile = "3.27.0"
