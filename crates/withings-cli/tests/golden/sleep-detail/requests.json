@@ -1,0 +1,44 @@
+[
+  {
+    "service": "v2/sleep",
+    "form": [
+      [
+        "action",
+        "get"
+      ],
+      [
+        "startdate",
+        "1794798000"
+      ],
+      [
+        "enddate",
+        "1794884399"
+      ],
+      [
+        "data_fields",
+        "hr,rr,snoring"
+      ]
+    ]
+  },
+  {
+    "service": "v2/sleep",
+    "form": [
+      [
+        "action",
+        "get"
+      ],
+      [
+        "startdate",
+        "1794884400"
+      ],
+      [
+        "enddate",
+        "1794970799"
+      ],
+      [
+        "data_fields",
+        "hr,rr,snoring"
+      ]
+    ]
+  }
+]

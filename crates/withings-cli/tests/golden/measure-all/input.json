@@ -1,0 +1,54 @@
+{
+  "args": ["measure", "--all", "--category", "all"],
+  "bodies": [
+    {
+      "updatetime": 1794960000,
+      "timezone": "Asia/Tokyo",
+      "measuregrps": [
+        {"grpid": 5001, "attrib": 0, "date": 1794870000, "created": 1794870060, "modified": 1794870060, "category": 1,
+         "deviceid": "fake0device0id", "hash_deviceid": "fake0device0id",
+         "measures": [
+           {"value": 68450, "type": 1, "unit": -3, "algo": 0, "fm": 131},
+           {"value": 185, "type": 6, "unit": -1, "algo": 0, "fm": 131},
+           {"value": 1266, "type": 8, "unit": -2, "algo": 0, "fm": 131},
+           {"value": 5579, "type": 5, "unit": -2},
+           {"value": 5300, "type": 76, "unit": -2},
+           {"value": 3912, "type": 77, "unit": -2},
+           {"value": 280, "type": 88, "unit": -2},
+           {"value": 3, "type": 999, "unit": 0}
+         ],
+         "model": "Body Cardio", "model_id": 6, "comment": null},
+        {"grpid": 5002, "attrib": 2, "date": 1794783600, "created": 1794783600, "modified": 1794783600, "category": 2,
+         "deviceid": null, "hash_deviceid": null,
+         "measures": [{"value": 6300, "type": 1, "unit": -2, "algo": 0, "fm": 0}],
+         "modelid": 0, "model": null, "comment": null}
+      ],
+      "more": 1,
+      "offset": 2
+    },
+    {
+      "updatetime": 1794960000,
+      "timezone": "Asia/Tokyo",
+      "measuregrps": [
+        {"grpid": 5003, "date": 1794956400, "category": 1, "attrib": 0,
+         "measures": [
+           {"value": 29, "type": 91, "unit": -2},
+           {"value": 116, "type": 170, "unit": -2},
+           {"value": 5555, "type": 168, "unit": -2},
+           {"value": 1001, "type": 169, "unit": -3},
+           {"value": 7, "type": 155, "unit": 1},
+           {"value": 1523, "type": 226, "unit": 0},
+           {"value": 41, "type": 182, "unit": 0}
+         ],
+         "model": "Body Cardio", "model_id": 6},
+        {"date": 1794956400, "grpid": 4999, "category": 1, "attrib": 0,
+         "measures": [{"type": 10, "unit": 0, "value": 121}, {"type": 9, "unit": 0, "value": 79}, {"type": 11, "unit": 0, "value": 64}],
+         "model": "BPM Connect", "model_id": 45, "is_inconclusive": false},
+        {"grpid": 4000, "date": 1700000000, "category": 1,
+         "measures": [{"value": 70125, "type": 1, "unit": -3}, {"value": 1, "type": 1, "unit": -3}]}
+      ],
+      "more": 0,
+      "offset": 0
+    }
+  ]
+}

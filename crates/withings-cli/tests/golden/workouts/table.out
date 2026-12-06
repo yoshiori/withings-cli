@@ -1,0 +1,3 @@
+id    category  timezone    model  attrib  startdate   enddate     date        deviceid  data.calories  data.intensity  data.manual_distance  data.manual_calories  data.hr_average  data.hr_min  data.hr_max  data.steps  data.distance  data.elevation  modified
+7001  1         Asia/Tokyo  1058   7       1794200000  1794203600  2026-11-09            500            30              0                     0                     120              80           160          4000        2800.5         3               1794203700
+7002  6         Asia/Tokyo  1058           1794400000  1794407200  2026-11-11            812.75                                                                                                                            42195                          1794407300

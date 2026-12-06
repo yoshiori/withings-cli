@@ -1,0 +1,5 @@
+{"date":"2023-11-15T07:13:20+09:00","grpid":4000,"category":"real","weight":0.001}
+{"date":"2026-11-16T08:00:00+09:00","grpid":5002,"category":"goal","weight":63.0}
+{"date":"2026-11-17T08:00:00+09:00","grpid":5001,"category":"real","bone_mass":2.8,"fat_free_mass":55.79,"fat_mass":12.66,"fat_ratio":18.5,"hydration":39.12,"muscle_mass":53.0,"type_999":3.0,"weight":68.45}
+{"date":"2026-11-18T08:00:00+09:00","grpid":4999,"category":"real","diastolic_bp":79.0,"heart_pulse":64.0,"systolic_bp":121.0}
+{"date":"2026-11-18T08:00:00+09:00","grpid":5003,"category":"real","bmr":1523.0,"extracellular_water":55.55,"intracellular_water":1.001,"pulse_wave_velocity":0.29,"type_182":41.0,"vascular_age":70.0,"visceral_fat":1.16}

@@ -2,6 +2,8 @@
 
 mod api;
 mod config;
+#[cfg(test)]
+mod golden;
 mod intraday;
 mod measure;
 mod oauth;

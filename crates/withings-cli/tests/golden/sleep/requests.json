@@ -1,0 +1,19 @@
+[
+  {
+    "service": "v2/sleep",
+    "form": [
+      [
+        "action",
+        "getsummary"
+      ],
+      [
+        "startdateymd",
+        "2026-11-17"
+      ],
+      [
+        "enddateymd",
+        "2026-11-18"
+      ]
+    ]
+  }
+]

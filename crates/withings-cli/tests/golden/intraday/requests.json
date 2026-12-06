@@ -1,0 +1,53 @@
+[
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getintradayactivity"
+      ],
+      [
+        "startdate",
+        "1794841200"
+      ],
+      [
+        "enddate",
+        "1794927599"
+      ]
+    ]
+  },
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getintradayactivity"
+      ],
+      [
+        "startdate",
+        "1794927600"
+      ],
+      [
+        "enddate",
+        "1795013999"
+      ]
+    ]
+  },
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getintradayactivity"
+      ],
+      [
+        "startdate",
+        "1795014000"
+      ],
+      [
+        "enddate",
+        "1795100399"
+      ]
+    ]
+  }
+]

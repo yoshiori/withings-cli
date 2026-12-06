@@ -1,0 +1,6 @@
+date                       grpid  category  weight  bone_mass  fat_free_mass  fat_mass  fat_ratio  hydration  muscle_mass  type_999  diastolic_bp  heart_pulse  systolic_bp  bmr     extracellular_water  intracellular_water  pulse_wave_velocity  type_182  vascular_age  visceral_fat
+2023-11-15T07:13:20+09:00  4000   real      0.001
+2026-11-16T08:00:00+09:00  5002   goal      63.0
+2026-11-17T08:00:00+09:00  5001   real      68.45   2.8        55.79          12.66     18.5       39.12      53.0         3.0
+2026-11-18T08:00:00+09:00  4999   real                                                                                               79.0          64.0         121.0
+2026-11-18T08:00:00+09:00  5003   real                                                                                                                                       1523.0  55.55                1.001                0.29                 41.0      70.0          1.16
