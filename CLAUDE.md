@@ -249,10 +249,23 @@ Deliberate differences, each because of the API behind the tool:
   `activity`, `sleep`, `workouts`, `sleep-detail`, `intraday`) instead of
   `list <endpoint>`, because every Withings service takes different parameters.
   `measure` has no default range (no days means the whole history).
-- `withings` has no `sync`; `ouraring sync` keeps a local copy. It takes only
-  `--since` (required on a first run), otherwise starts from what is stored,
-  and files time series by UTC day. The hidden `ouraring verify` requires
-  `--since`.
+- Both have `sync --out DIR [--quiet]`, which keeps a local copy as JSON Lines
+  with the same safeguards: files replaced atomically and only when their
+  bytes change, a lock file `.<bin>-sync.lock` in `DIR`, a corrupt stored
+  line reported by its line number and never dropped, a failing part
+  reported while the others sync (exit status 1), and the rate limit or a
+  missing or rejected login stopping the run. They differ where the APIs do.
+  `ouraring sync` selects `--endpoints`, requires `--since` on a first run
+  (a usage error otherwise), then resumes each endpoint from what is stored,
+  writes keys sorted, and files time series by UTC day. `withings sync`
+  selects `--only` parts, writes keys in the order received, refetches the
+  whole measure history and the last `--days` (default 3) local days of
+  `sleep` and `intraday` on every run (the same bytes as `measure`,
+  `sleep-detail` and `intraday` print), asks for `activity` 180 days per
+  request, and needs `--since` only for the first run of `activity` and
+  `workouts`: that part fails while the others sync, and the command exits 2
+  only when every selected part needs it. The hidden `ouraring verify`
+  requires `--since`.
 - `withings` has no PKCE and no revoke: Withings documents no PKCE, and its
   revoke call needs a signed request. `withings logout` only deletes the local
   files; `ouraring logout` revokes at Oura first.
