@@ -5,20 +5,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 ```sh
-cargo build                          # debug build (binary: target/debug/withings)
-cargo test                           # all unit tests (they live in #[cfg(test)] modules in each src file)
+cargo build --workspace              # debug build (binary: target/debug/withings)
+cargo test --workspace               # all unit tests (they live in #[cfg(test)] modules in each src file)
 cargo test measure::tests::          # one module's tests
 cargo test scaled                    # tests whose name contains "scaled"
-cargo clippy --all-targets           # keep at zero warnings
-cargo install --path .               # install ~/.cargo/bin/withings
-cargo run -- measure --since 2026-11-01 -f table
+cargo fmt --all                      # CI runs `cargo fmt --all --check`
+cargo clippy --workspace --all-targets --all-features -- -D warnings   # keep at zero warnings
+cargo install --path crates/withings-cli   # install ~/.cargo/bin/withings
+cargo run -p withings-cli -- measure --since 2026-11-01 -f table
 ```
 
 Tests are pure. They never touch the network or `~/.config/withings`, so a test can't call `api::Client`. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`Range`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs` or `Client`.
 
 ## Architecture
 
-A single binary crate (`withings`, edition 2024) built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Each module has one job:
+A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the library the CLI will be rebuilt on; it is empty for now. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
 
 - `main.rs`: the CLI definition and the I/O around it: the OAuth flow (`auth`, plus the localhost listener in `catch_redirect`) and `fresh_tokens`, which refreshes the tokens and writes them back. Every data subcommand reduces to `Vec<Value>`, and `output::render` prints it.
 - `api.rs`: HTTP. Every Withings response is an envelope `{"status": N, "body": ...}`. A non-zero `status` is an error even when the HTTP status is 200 (`body_of`). `call_all` follows pages through `more`/`offset` and stops after `MAX_PAGES`.
