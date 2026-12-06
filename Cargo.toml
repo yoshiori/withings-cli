@@ -3,7 +3,7 @@ name = "withings-cli"
 version = "0.1.0"
 edition = "2024"
 description = "Command-line client for the Withings API: body measurements, activity, sleep, workouts and raw calls"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 repository = "https://github.com/yoshiori/withings-cli"
 
 [[bin]]
