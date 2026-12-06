@@ -83,6 +83,7 @@
 mod auth;
 mod client;
 mod decode_reason;
+mod endpoints;
 mod error;
 mod http;
 pub mod models;
@@ -96,6 +97,7 @@ mod unknown;
 pub use auth::{AccessToken, ClientSecret, StaticToken, TokenSource};
 pub use client::{Client, ClientBuilder};
 pub use decode_reason::{DecodeReason, JsonKind};
+pub use endpoints::{DailyRequest, Day, DayByDayRequest, MeasureRequest, PerDay};
 pub use error::{Error, ReauthReason, Result};
 pub use offset_datetime::OffsetDateTime;
 pub use pages::{Page, Pages};
@@ -126,6 +128,12 @@ mod send_sync {
         assert_send_sync::<Raw>();
         assert_send_sync::<Pages<serde_json::Value>>();
         assert_send_sync::<Error>();
+        assert_send_sync::<PerDay<models::SleepSegment>>();
+        assert_send_sync::<MeasureRequest>();
+        assert_send_sync::<DailyRequest<models::Activity>>();
+        assert_send_sync::<DayByDayRequest<models::IntradayEntry>>();
+        assert_send_sync::<models::MeasureGroup>();
+        assert_send_sync::<models::IntradayEntry>();
     }
 
     #[test]
@@ -138,5 +146,12 @@ mod send_sync {
         assert_send(&pages.next_page());
         assert_send(&pages.next());
         assert_send(&raw.list("measure", "getmeas", &[], "measuregrps").all());
+        let tz = jiff::tz::TimeZone::UTC;
+        let today = jiff::civil::date(2026, 11, 17);
+        assert_send(&client.measures().list(&tz).all());
+        assert_send(&client.activity().list(today).all());
+        let mut days = client.sleep_segments().per_day(today, &tz);
+        assert_send(&days.next_day());
+        assert_send(&client.intraday_activity().per_day(today, &tz).all());
     }
 }
