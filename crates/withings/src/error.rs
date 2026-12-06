@@ -379,9 +379,13 @@ pub enum ReauthReason {
     /// The access token has expired (or was rejected) and no refresh token
     /// is stored to renew it.
     NoRefreshToken,
-    /// Withings rejected the stored refresh token (one of the statuses in
-    /// [`oauth::REFRESH_TOKEN_REJECTED`](crate::oauth::REFRESH_TOKEN_REJECTED)):
-    /// it was revoked, has expired, or was already rotated away.
+    /// Withings rejected the stored refresh token: it was revoked, has
+    /// expired, or was already rotated away.
+    ///
+    /// The spec does not name the status of a rejected refresh token, so the
+    /// statuses its "Response Status" section files under "Authentication
+    /// failed" (100 to 102, 200 and 401) count as a rejection; any other
+    /// status is returned as [`Error::OAuth`] instead.
     RefreshTokenRejected,
 }
 

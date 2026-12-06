@@ -7,8 +7,10 @@ mod client;
 mod decode_reason;
 mod error;
 mod http;
+pub mod oauth;
 mod pages;
 mod raw;
+mod unknown;
 
 pub use auth::{AccessToken, ClientSecret, StaticToken, TokenSource};
 pub use client::{Client, ClientBuilder};
@@ -16,3 +18,4 @@ pub use decode_reason::{DecodeReason, JsonKind};
 pub use error::{Error, ReauthReason, Result};
 pub use pages::{Page, Pages};
 pub use raw::Raw;
+pub use unknown::UnknownValue;
