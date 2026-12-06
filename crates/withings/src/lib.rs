@@ -87,6 +87,7 @@ mod error;
 mod http;
 pub mod oauth;
 mod pages;
+mod range;
 mod raw;
 mod unknown;
 
@@ -95,6 +96,7 @@ pub use client::{Client, ClientBuilder};
 pub use decode_reason::{DecodeReason, JsonKind};
 pub use error::{Error, ReauthReason, Result};
 pub use pages::{Page, Pages};
+pub use range::{DEFAULT_SPAN_DAYS, DayRange, DayWindow, SLEEP_DAY_START};
 pub use raw::Raw;
 pub use unknown::UnknownValue;
 
