@@ -92,6 +92,8 @@ mod offset_datetime;
 mod pages;
 mod range;
 mod raw;
+#[cfg(test)]
+mod spec_conformance;
 mod unknown;
 
 pub use auth::{AccessToken, ClientSecret, StaticToken, TokenSource};
