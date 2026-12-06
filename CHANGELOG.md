@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `withings sync --out DIR` (`withings-cli`): keeps a local copy of the
+  account as JSON Lines files, for other tools to read, replacing the
+  `withings-pull` shell script:
+  - `measurements.jsonl`, `sleep/YYYY-MM-DD.jsonl` and
+    `intraday/YYYY-MM-DD.jsonl` hold byte for byte what
+    `measure --all --category all`, `sleep-detail --since D --until D` and
+    `intraday --since D --until D` print with `-f jsonl` (the same code
+    produces them). Measurements are fetched whole every run; sleep and
+    intraday refetch the last `--days` days (default 3), or back to
+    `--since`, one request per day, each day written as it arrives. An empty
+    measurement history or an empty day keeps what is stored.
+  - `activity.jsonl` (`v2/measure getactivity`) and `workouts.jsonl`
+    (`v2/measure getworkouts`): items as Withings sent them, keys in the
+    order received. The first run starts at `--since`, later runs 7 days
+    before the newest stored date. Workouts merge by `id`; inside the
+    requested days, activity is replaced by the response.
+  - `--only` selects parts, `--quiet` silences success.
+  - As in `ouraring sync`: atomic file replacement, no rewrite of unchanged
+    files, an exclusive lock (`.withings-sync.lock`), leftover temporary
+    files removed, new directories 0700 and written files 0600 (an existing
+    directory keeps its mode), corrupt stored lines reported by line number
+    and never dropped, a failing part leaves its files alone while the
+    others sync (exit 1), and the rate limit or a login error stops the run.
+
 ## [0.1.0] - 2026-12-06
 
 The first release of both crates: `withings`, a new library, and

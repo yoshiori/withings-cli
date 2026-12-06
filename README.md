@@ -7,7 +7,7 @@ This is an unofficial project and is not affiliated with Withings.
 
 ## Status
 
-Both crates are on crates.io as 0.1.0. 0.x: the API may change before 1.0. The measure, sleep-stage and
+Both crates are on crates.io as 0.1.0 (`withings sync` is unreleased, coming in 0.2.0). 0.x: the API may change before 1.0. The measure, sleep-stage and
 minute-level paths reproduce the output of the earlier single-crate CLI
 byte for byte; the activity, sleep-summary and workout models follow
 Withings' OpenAPI document and have not been checked against real responses.
@@ -39,11 +39,15 @@ withings activity                                      # the last 7 days
 withings sleep-detail --since 2026-11-16 --fields hr   # sleep stages, Apple Health included
 withings intraday --since 2026-11-17 --until 2026-11-17
 withings raw v2/sleep getsummary startdateymd=2026-11-01 enddateymd=2026-11-07
+withings sync --out ~/withings --since 2026-01-01      # keep a local copy (JSON Lines files)
 withings logout                                        # delete tokens.json
 ```
 
 Data goes to stdout as JSON Lines by default (`-f json` for one array,
-`-f table` for columns); everything else goes to stderr. Exit status is 0
+`-f table` for columns); everything else goes to stderr. `withings sync`
+writes files instead: measurements, sleep, intraday, activity and workouts,
+kept up to date from a timer (see
+[`crates/withings-cli`](crates/withings-cli#sync)). Exit status is 0
 on success, 1 on failure and 2 on invalid arguments. See
 [`crates/withings-cli`](crates/withings-cli) and `withings --help` for every
 option.
