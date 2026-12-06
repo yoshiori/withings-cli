@@ -13,7 +13,25 @@ first release.
 ### Added
 
 - `withings`: a new library crate for a typed async client of the Withings
-  API. It is empty for now.
+  API. Its core:
+  - `Client` / `ClientBuilder` (access token or `TokenSource`, base URL,
+    user agent, 30-second default timeout) and `Raw`, which calls any service
+    and action and returns the envelope's `body` as JSON.
+  - The request pipeline: form `POST`, the `{"status", "body", "error"}`
+    envelope, one token renewal on status 401, status 601 returned as
+    `Error::RateLimited` without a retry, and decoding errors that name the
+    JSON path but never the value.
+  - `Pages`: lazy paging over `more` / `offset`, stopped with
+    `Error::InvalidResponse` after 100 pages, on a repeated offset, or on
+    `more` without an offset.
+  - `oauth`: `App` (authorize URL with a random `state`, code exchange,
+    refresh), `parse_redirect` (also accepts a partial paste such as
+    `<code>&state=...`), `Scope`, `TokenSet`, `TokenStore`,
+    `MemoryTokenStore`, `FileTokenStore` (atomic save, mode 0600, lock file)
+    and `RefreshingTokenSource` (saves each rotated refresh token before
+    using it, safe across processes and cancellation). `TokenSet` reads the
+    CLI's existing `tokens.json` (`expires_at` in Unix seconds).
+- `spec/openapi.yaml`: Withings' OpenAPI document, downloaded 2026-12-06.
 
 ### Changed
 
