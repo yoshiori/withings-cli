@@ -7,8 +7,7 @@ This is an unofficial project and is not affiliated with Withings.
 
 ## Status
 
-Neither crate is on crates.io yet; the first release will be 0.1.0 of both.
-0.x: the API may change before 1.0. The measure, sleep-stage and
+Both crates are on crates.io as 0.1.0. 0.x: the API may change before 1.0. The measure, sleep-stage and
 minute-level paths reproduce the output of the earlier single-crate CLI
 byte for byte; the activity, sleep-summary and workout models follow
 Withings' OpenAPI document and have not been checked against real responses.
