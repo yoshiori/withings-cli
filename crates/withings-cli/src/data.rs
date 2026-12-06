@@ -275,4 +275,45 @@ mod tests {
         // After page 1, after page 2, and once more at the end.
         assert_eq!(out.flushed_at, [18, 27, 27]);
     }
+
+    #[tokio::test]
+    async fn intraday_json_lines_are_flushed_after_every_day() {
+        let server = MockServer::start().await;
+        // 2026-11-17 and 2026-11-18, 00:00 in Tokyo.
+        for (start, unix) in [("1794841200", "1794841260"), ("1794927600", "1794927660")] {
+            Mock::given(method("POST"))
+                .and(path("/v2/measure"))
+                .and(body_string_contains(format!("startdate={start}")))
+                .respond_with(ok(json!({"series": {unix: {"steps": 1}}})))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let client = client(&server).await;
+        let tz = TimeZone::fixed(jiff::tz::offset(9));
+        let days = DayRange::new(
+            Some(jiff::civil::date(2026, 11, 17)),
+            Some(jiff::civil::date(2026, 11, 18)),
+        );
+        let mut out = Recording::default();
+        let today = jiff::civil::date(2026, 12, 6);
+        intraday(
+            &client,
+            days,
+            None,
+            today,
+            &tz,
+            Printer::new(Format::Jsonl, &mut out),
+        )
+        .await
+        .unwrap();
+        let text = String::from_utf8(out.written.clone()).unwrap();
+        assert_eq!(
+            text,
+            "{\"time\":\"2026-11-17T00:01:00+09:00\",\"steps\":1}\n\
+             {\"time\":\"2026-11-18T00:01:00+09:00\",\"steps\":1}\n"
+        );
+        let first_line = text.find('\n').unwrap() + 1;
+        assert_eq!(out.flushed_at, [first_line, text.len(), text.len()]);
+    }
 }

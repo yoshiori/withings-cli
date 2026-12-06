@@ -339,6 +339,36 @@ async fn expired_old_tokens_are_refreshed_and_saved_before_they_are_used() {
     assert_eq!(file_mode(&sandbox.token_file()), 0o600);
 }
 
+/// As before the rebuild, a token is refreshed five minutes before it
+/// expires (the library's default margin is one minute). The refresh uses
+/// the real clock, not `WITHINGS_NOW`.
+#[tokio::test]
+async fn a_token_expiring_within_five_minutes_is_refreshed_first() {
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/v2/oauth2"))
+        .and(form_has("refresh_token", STORED_REFRESH))
+        .respond_with(token_response(NEW_ACCESS, NEW_REFRESH))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/measure"))
+        .and(bearer(NEW_ACCESS))
+        .respond_with(ok(json!({"measuregrps": []})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let sandbox = Sandbox::new(&server.uri()).with_app();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let in_three_minutes = i64::try_from(now).unwrap() + 180;
+    sandbox.store_old_tokens(STORED_ACCESS, STORED_REFRESH, in_three_minutes);
+
+    sandbox.run(&["measure"]).assert_success();
+}
 #[tokio::test]
 async fn a_rejected_refresh_token_asks_for_a_new_login() {
     let server = MockServer::start().await;
