@@ -101,9 +101,6 @@ first release.
   array; pass `-f json` for the old default. JSON Lines are flushed after
   each page or day, so a command that fails on a later page has already
   printed the earlier ones (the exit status is still 1).
-- `activity`, `sleep`, `workouts`, `sleep-detail` and `intraday` default to
-  `--since` 7 days before `--until` (8 days, as `ouraring`), not 6 (7 days).
-  `measure` still has no default range.
 - `auth` is renamed `login`; `auth` stays as an alias, so
   `withings auth --manual` still works.
 - Dates must be written exactly `YYYY-MM-DD` (forms such as `2026-1-1` or

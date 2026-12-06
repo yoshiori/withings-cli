@@ -27,9 +27,9 @@ Output:
 Days:
   --since and --until are days written YYYY-MM-DD in the local time zone, both
   included. activity, sleep, workouts, sleep-detail and intraday need both
-  ends: --until defaults to today and --since to 7 days before --until.
-  measure sends only the days given, so without them it prints the whole
-  history.
+  ends: --until defaults to today and --since to 6 days before --until, so
+  7 days are listed. measure sends only the days given, so without them it
+  prints the whole history.
 
 Exit status:
   0 on success, 1 on failure, 2 on invalid arguments.";
@@ -201,7 +201,7 @@ pub enum Category {
 /// The options of the paged daily services.
 #[derive(Debug, Args)]
 pub struct SeriesArgs {
-    /// First day, YYYY-MM-DD [default: 7 days before --until]
+    /// First day, YYYY-MM-DD [default: 6 days before --until, so 7 days are listed]
     #[arg(long, value_name = "DATE", value_parser = parse_date)]
     pub since: Option<Date>,
 
@@ -223,7 +223,7 @@ pub struct SeriesArgs {
 /// The options of the services fetched one day at a time.
 #[derive(Debug, Args)]
 pub struct DayArgs {
-    /// First day, YYYY-MM-DD [default: 7 days before --until]
+    /// First day, YYYY-MM-DD [default: 6 days before --until, so 7 days are listed]
     #[arg(long, value_name = "DATE", value_parser = parse_date)]
     pub since: Option<Date>,
 

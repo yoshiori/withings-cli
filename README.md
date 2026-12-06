@@ -83,7 +83,7 @@ withings raw v2/sleep getsummary startdateymd=2026-11-01 data_fields=total_sleep
 - `--since` / `--until` are days written `YYYY-MM-DD` in the local time
   zone, both included. `activity`, `sleep`, `workouts`, `sleep-detail` and
   `intraday` need both ends: a missing `--until` is today and a missing
-  `--since` is 7 days before `--until`. `measure` sends only the days given,
+  `--since` is 6 days before `--until` (7 days). `measure` sends only the days given,
   so without them it returns the whole history.
 - `measure` returns one object per measure group with named values, e.g.
   `{"date":"2026-11-17T08:00:00+09:00","grpid":1,"category":"real","fat_ratio":18.5,"weight":68.45}`.
