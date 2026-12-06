@@ -27,6 +27,12 @@ default = ["rustls"]
 rustls = ["reqwest/rustls"]
 
 [dev-dependencies]
+# Nested JSON objects keep their key order only with this feature; the tests
+# compare serialized output with fixtures byte for byte.
+serde_json = { version = "1.0.154", features = ["preserve_order"] }
+# Reads spec/openapi.yaml in the spec conformance test. Maintained, pure Rust,
+# MSRV 1.85; serde_yaml is unmaintained.
+yaml-rust2 = { version = "0.13.2", default-features = false }
 tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 wiremock = "0.6.5"
