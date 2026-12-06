@@ -698,6 +698,31 @@ async fn manual_login_rejects_a_redirect_with_another_state() {
     assert!(!sandbox.token_file().exists());
 }
 
+/// `state` protects error redirects too (RFC 6749 §10.12): a forged
+/// `?error=access_denied` is a state mismatch, not the user declining.
+#[tokio::test]
+async fn manual_login_checks_the_state_of_an_error_redirect() {
+    let server = MockServer::start().await;
+    mount_code_exchange(&server, "the-code", DEFAULT_REDIRECT, 0).await;
+    let sandbox = Sandbox::new(&server.uri()).with_app();
+
+    let mut running = sandbox.spawn(&["login", "--manual"]);
+    running.wait_for_stderr("/oauth2_user/authorize2?");
+    running.write_stdin("error=access_denied&state=forged-state\n");
+    let forged = running.finish();
+
+    forged.assert_failure(1, "`state` does not match");
+    assert!(!forged.stderr.contains("access_denied"), "{forged:#?}");
+
+    let mut running = sandbox.spawn(&["login", "--manual"]);
+    let state = state_of(&running.wait_for_stderr("/oauth2_user/authorize2?"));
+    running.write_stdin(&format!("error=access_denied&state={state}\n"));
+    let declined = running.finish();
+
+    declined.assert_failure(1, "(access_denied)");
+    assert!(!sandbox.token_file().exists());
+}
+
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
         .unwrap()
