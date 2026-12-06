@@ -39,8 +39,17 @@ pub fn parse_env_file(text: &str) -> HashMap<String, String> {
 
 /// Environment variables win over the file, so a systemd EnvironmentFile and
 /// a manual run behave the same.
-pub fn credentials(env_vars: &HashMap<String, String>, file: &HashMap<String, String>) -> Result<Credentials> {
-    let get = |key: &str| env_vars.get(key).or_else(|| file.get(key)).filter(|v| !v.is_empty()).cloned();
+pub fn credentials(
+    env_vars: &HashMap<String, String>,
+    file: &HashMap<String, String>,
+) -> Result<Credentials> {
+    let get = |key: &str| {
+        env_vars
+            .get(key)
+            .or_else(|| file.get(key))
+            .filter(|v| !v.is_empty())
+            .cloned()
+    };
     let required = |key: &str| {
         get(key).ok_or_else(|| {
             anyhow::anyhow!(
@@ -57,11 +66,16 @@ pub fn credentials(env_vars: &HashMap<String, String>, file: &HashMap<String, St
 }
 
 fn home() -> PathBuf {
-    env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn xdg(variable: &str, fallback: &str) -> PathBuf {
-    env::var_os(variable).filter(|v| !v.is_empty()).map(PathBuf::from).unwrap_or_else(|| home().join(fallback))
+    env::var_os(variable)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join(fallback))
 }
 
 pub fn client_env_path() -> PathBuf {
@@ -84,7 +98,11 @@ pub fn load_credentials() -> Result<Credentials> {
 
 pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<Option<T>> {
     match fs::read_to_string(path) {
-        Ok(text) => Ok(Some(serde_json::from_str(&text).with_context(|| format!("{} is not valid JSON", path.display()))?)),
+        Ok(text) => {
+            Ok(Some(serde_json::from_str(&text).with_context(|| {
+                format!("{} is not valid JSON", path.display())
+            })?))
+        }
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(e).with_context(|| format!("cannot read {}", path.display())),
     }
@@ -117,29 +135,52 @@ mod tests {
     use super::*;
 
     fn map(pairs: &[(&str, &str)]) -> HashMap<String, String> {
-        pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
     fn parses_env_file_lines() {
-        let parsed = parse_env_file("# app\nWITHINGS_CLIENT_ID=abc\n\nWITHINGS_CLIENT_SECRET=\"s e\"\nBROKEN\n");
-        assert_eq!(parsed, map(&[("WITHINGS_CLIENT_ID", "abc"), ("WITHINGS_CLIENT_SECRET", "s e")]));
+        let parsed = parse_env_file(
+            "# app\nWITHINGS_CLIENT_ID=abc\n\nWITHINGS_CLIENT_SECRET=\"s e\"\nBROKEN\n",
+        );
+        assert_eq!(
+            parsed,
+            map(&[
+                ("WITHINGS_CLIENT_ID", "abc"),
+                ("WITHINGS_CLIENT_SECRET", "s e")
+            ])
+        );
     }
 
     #[test]
     fn environment_overrides_the_file_and_redirect_has_a_default() {
-        let file = map(&[("WITHINGS_CLIENT_ID", "file-id"), ("WITHINGS_CLIENT_SECRET", "file-secret")]);
+        let file = map(&[
+            ("WITHINGS_CLIENT_ID", "file-id"),
+            ("WITHINGS_CLIENT_SECRET", "file-secret"),
+        ]);
         let creds = credentials(&map(&[("WITHINGS_CLIENT_ID", "env-id")]), &file).unwrap();
         assert_eq!(
             creds,
-            Credentials { client_id: "env-id".into(), client_secret: "file-secret".into(), redirect_uri: DEFAULT_REDIRECT_URI.into() }
+            Credentials {
+                client_id: "env-id".into(),
+                client_secret: "file-secret".into(),
+                redirect_uri: DEFAULT_REDIRECT_URI.into()
+            }
         );
     }
 
     #[test]
     fn missing_credentials_say_where_to_put_them() {
-        let err = credentials(&HashMap::new(), &map(&[("WITHINGS_CLIENT_ID", "id")])).unwrap_err().to_string();
-        assert!(err.contains("WITHINGS_CLIENT_SECRET") && err.contains("client.env"), "{err}");
+        let err = credentials(&HashMap::new(), &map(&[("WITHINGS_CLIENT_ID", "id")]))
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("WITHINGS_CLIENT_SECRET") && err.contains("client.env"),
+            "{err}"
+        );
     }
 
     #[test]
@@ -148,8 +189,17 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("a/tokens.json");
         write_json(&path, &serde_json::json!({"a": 5}), true).unwrap();
-        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(read_json::<serde_json::Value>(&path).unwrap(), Some(serde_json::json!({"a": 5})));
-        assert_eq!(read_json::<serde_json::Value>(&dir.path().join("none.json")).unwrap(), None);
+        assert_eq!(
+            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert_eq!(
+            read_json::<serde_json::Value>(&path).unwrap(),
+            Some(serde_json::json!({"a": 5}))
+        );
+        assert_eq!(
+            read_json::<serde_json::Value>(&dir.path().join("none.json")).unwrap(),
+            None
+        );
     }
 }

@@ -17,12 +17,18 @@ pub fn rows<Tz: TimeZone>(body: &Value, tz: &Tz) -> Result<Vec<Value>> {
         // An empty answer comes as {} or [].
         None | Some(Value::Null) => return Ok(Vec::new()),
         Some(Value::Array(items)) if items.is_empty() => return Ok(Vec::new()),
-        Some(other) => bail!("Withings sent intraday `series` in an unexpected shape: {}", other.to_string().chars().take(200).collect::<String>()),
+        Some(other) => bail!(
+            "Withings sent intraday `series` in an unexpected shape: {}",
+            other.to_string().chars().take(200).collect::<String>()
+        ),
     };
     let mut rows = Vec::with_capacity(series.len());
     for (key, fields) in series {
-        let unix: i64 = key.parse().with_context(|| format!("Withings sent an intraday key '{key}' that is not a Unix time"))?;
-        let time = local_time(unix, tz).with_context(|| format!("intraday time {unix} is out of range"))?;
+        let unix: i64 = key.parse().with_context(|| {
+            format!("Withings sent an intraday key '{key}' that is not a Unix time")
+        })?;
+        let time = local_time(unix, tz)
+            .with_context(|| format!("intraday time {unix} is out of range"))?;
         let mut row = Map::new();
         row.insert("time".into(), time);
         if let Value::Object(fields) = fields {
@@ -68,7 +74,9 @@ mod tests {
 
     #[test]
     fn rejects_a_key_that_is_not_a_time() {
-        let err = rows(&json!({"series": {"soon": {"steps": 1}}}), &tokyo()).unwrap_err().to_string();
+        let err = rows(&json!({"series": {"soon": {"steps": 1}}}), &tokyo())
+            .unwrap_err()
+            .to_string();
         assert!(err.contains("soon"), "{err}");
     }
 }
