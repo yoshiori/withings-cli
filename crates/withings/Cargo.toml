@@ -2,7 +2,7 @@
 name = "withings"
 description = "Typed async client for the Withings API"
 readme = "README.md"
-keywords = ["withings", "health", "api", "client"]
+keywords = ["withings", "health", "weight", "api", "client"]
 categories = ["api-bindings"]
 version.workspace = true
 edition.workspace = true

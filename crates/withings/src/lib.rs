@@ -76,6 +76,44 @@
 //!   ([`oauth::RefreshingTokenSource`]), saving each rotated refresh token
 //!   before it is used.
 //!
+//! # What has been checked
+//!
+//! - [`Client::measures`] with [`models::to_records`],
+//!   [`Client::sleep_segments`] with [`models::dedup_segments`] and
+//!   [`SleepSegment::to_local_row`](models::SleepSegment::to_local_row), and
+//!   [`Client::intraday_activity`] with
+//!   [`IntradayEntry::to_local_row`](models::IntradayEntry::to_local_row)
+//!   replace the code of the earlier single-crate `withings` CLI. Golden tests
+//!   pin that, for the response shapes that CLI was written for (with fake
+//!   values), the CLI built on this crate prints exactly the same bytes.
+//! - [`Activity`](models::Activity), [`SleepSummary`](models::SleepSummary)
+//!   and [`Workout`](models::Workout) come from Withings' OpenAPI document and
+//!   have not been checked against real responses. If one fails to decode,
+//!   [`Client::raw`] returns the same response as JSON.
+//! - The crate has not yet been run against a real Withings account; its
+//!   tests use a local mock server.
+//! - Withings does not document the status of a rejected refresh token; see
+//!   [`ReauthReason::RefreshTokenRejected`] for the statuses treated as one.
+//!
+//! # Stability
+//!
+//! The crate follows [Semantic Versioning](https://semver.org) for its own
+//! API: [`Client`], [`ClientBuilder`], the request builders, [`Pages`],
+//! [`PerDay`], [`Raw`], [`DayRange`], [`Error`] and the types it carries,
+//! [`TokenSource`], [`OffsetDateTime`] and [`oauth`]. Before 1.0, a 0.x minor
+//! release may break them, as Cargo allows; every break is listed in the
+//! CHANGELOG. Error messages (`Display`) are not part of the API: branch on
+//! variants and fields.
+//!
+//! One exception: the response [`models`] mirror Withings' API, which this
+//! crate does not control. When the API changes, or real data shows that a
+//! model disagrees with it, the model is corrected in a minor release, even
+//! where that changes a field's type, and listed under "Model corrections"
+//! in the CHANGELOG; otherwise users would get an [`Error::Decode`] they
+//! cannot fix. New fields and enum variants are not breaking: models and
+//! enums are `#[non_exhaustive]`. Until a correction is released, use
+//! `extra()`, the `Unknown` variants, or [`Client::raw`].
+//!
 //! # Requirements
 //!
 //! This crate requires a Tokio 1.x runtime with IO and time enabled
