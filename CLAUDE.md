@@ -6,20 +6,25 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 cargo build --workspace              # debug build (binary: target/debug/withings)
-cargo test --workspace               # all unit tests (they live in #[cfg(test)] modules in each src file)
+cargo test --workspace --all-features   # unit tests (#[cfg(test)] modules) and the library's tests/ (wiremock)
 cargo test measure::tests::          # one module's tests
 cargo test scaled                    # tests whose name contains "scaled"
 cargo fmt --all                      # CI runs `cargo fmt --all --check`
 cargo clippy --workspace --all-targets --all-features -- -D warnings   # keep at zero warnings
+cargo clippy -p withings --no-default-features --all-targets -- -D warnings  # library without TLS
+cargo test -p withings --no-default-features   # includes tests/no_tls.rs
+RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
+cargo package -p withings -p withings-cli --allow-dirty  # together: the CLI will need the unpublished lib
+cargo +1.89 test --workspace --all-features    # MSRV, as CI runs it
 cargo install --path crates/withings-cli   # install ~/.cargo/bin/withings
 cargo run -p withings-cli -- measure --since 2026-11-01 -f table
 ```
 
-Tests are pure. They never touch the network or `~/.config/withings`, so a test can't call `api::Client`. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`Range`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs` or `Client`.
+Tests are pure. They never touch the real network or `~/.config/withings`: the CLI's tests can't call `api::Client`, and the library's tests talk to a local `wiremock` server. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`Range`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs` or `Client`.
 
 ## Architecture
 
-A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the library the CLI will be rebuilt on; it is empty for now. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
+A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the async library the CLI will be rebuilt on (see "Library architecture" below); it has the core but no typed endpoints yet. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
 
 - `main.rs`: the CLI definition and the I/O around it: the OAuth flow (`auth`, plus the localhost listener in `catch_redirect`) and `fresh_tokens`, which refreshes the tokens and writes them back. Every data subcommand reduces to `Vec<Value>`, and `output::render` prints it.
 - `api.rs`: HTTP. Every Withings response is an envelope `{"status": N, "body": ...}`. A non-zero `status` is an error even when the HTTP status is 200 (`body_of`). `call_all` follows pages through `more`/`offset` and stops after `MAX_PAGES`.
@@ -34,6 +39,70 @@ A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`).
 `sleep-detail` and `intraday` don't page. They call once per day (`params::day_windows`, then `per_day` in `main.rs`) because long `v2/sleep get` ranges come back truncated. `sleep_detail::segments` drops segments that come back twice, and `intraday::rows` turns the `series` object keyed by Unix time into rows.
 
 Adding a paged v2 endpoint usually means one more `Command` variant that calls `series(service, action, list_key, args)`. `list_key` is the array in `body` to collect: `activities` for getactivity, `series` for the others.
+
+## Library architecture (`crates/withings/src/`)
+
+Ported from `ouraring` (oura-rs): same module split, same conventions, adapted to Withings' protocol. One small module per concern:
+
+- `client.rs`: `Client` (an `Arc<Inner>`, cheap to clone) and `ClientBuilder` (access token or `TokenSource`, base URL, user agent, 30 s timeout). `build` returns `Error::InvalidConfig` for a missing token source, a bad base URL or user agent.
+- `http.rs`: the request pipeline (`Client::call_json`, crate-private) and the envelope decoding shared with `oauth::App` (`post_envelope`, `decode_envelope`, `decode`, `decode_value`).
+- `auth.rs`: `AccessToken`, `RefreshToken`, `ClientSecret` (redacted `Debug`, no `Display`), `TokenSource` (also for `Arc<T>`, forwarding both methods), `StaticToken`, and the private `DynTokenSource` that type-erases a source so `Client` is not generic.
+- `error.rs`: `Error`, `ReauthReason`, `Result`. `decode_reason.rs`: `DecodeReason` / `JsonKind` (ported unchanged).
+- `pages.rs`: `Pages<T>` / `Page<T>`, the lazy pager over `more` (bool or 0/1) and `offset`. `MAX_PAGES` (100) pages, a repeated offset, or `more` without an offset end paging with `Error::InvalidResponse`; the pager is finished afterwards. Paging tests wrap calls in `within_test_timeout` so a looping pager fails instead of hanging.
+- `raw.rs`: `Raw::call(service, action, params)` → the envelope's `body` as `Value`, and `Raw::list(.., list_key)` → `Pages<Value>`. `validate_service` allows only `[v2/]name` with `name` in `[A-Za-z0-9_]+` (no `..`, no leading slash, no query); `action` and, for `list`, `offset` may not be passed as parameters.
+- `unknown.rs`: `UnknownValue`, held by `Scope::Unknown`.
+- `oauth/`: see below.
+
+Typed endpoints and response models are milestone M2; nothing in the library knows a service's parameters yet.
+
+### OAuth2 (`oauth/`)
+
+- `app.rs`: `App` (client ID, `ClientSecret`, redirect URI; endpoints overridable with `with_endpoints`, which returns `Result`) runs authorize / exchange / refresh. Token requests are form posts of `action=requesttoken` to `v2/oauth2` with the secret in the form; the answer is the envelope. Status 601 is `Error::RateLimited`, any other non-zero status `Error::OAuth { status, message }`. `REFRESH_TOKEN_REJECTED` lists the statuses that mean "log in again".
+- `state.rs`: the random `state` (`getrandom`, 256 bits, base64url), constant-time compare, `AuthorizationRequest`. `redirect.rs`: `parse_redirect`: checks `state`, turns an `error` parameter into `Error::AuthorizationFailed`, and accepts a full URL, `/path?query`, `?query`, the bare query, and a paste that lost `code=` (`<code>&state=...`, which a real login needed).
+- `scope.rs`: `Scope` (`user.info`, `user.metrics`, `user.activity`, `user.sleepevents`, `Unknown`), sent comma-separated.
+- `token_set.rs`: `TokenSet` (userid, access and refresh token, `expires_at`, scope) and its stored JSON shape, pinned by a golden test (flat; only ever add optional fields). Reading also accepts the CLI's current `tokens.json` (`expires_at` in Unix seconds, `userid` a string or number); the next save writes the new shape.
+- `store.rs`: `TokenStore` (`load`, `save`, `lock` returning a `StoreLock`; default no-op lock; also for `Arc<S>`, forwarding `lock` too), `MemoryTokenStore`. `file_store.rs`: `FileTokenStore` (temp file + fsync + rename, 0600 / 0700, `File::lock` on `<path>.lock` in `spawn_blocking`).
+- `refreshing.rs`: `RefreshingTokenSource`; clones share the `Arc`ed state mutex, so they act as one source. Its tests (fake clock via the `#[cfg(test)]` `with_clock`) live in `refreshing/tests.rs`.
+
+The refresh ordering is the invariant everything else serves, the same as ouraring's. Withings rotates the refresh token on every refresh, so a refreshed token set that is not persisted locks the user out. Inside the in-process mutex, then the store's `lock()`:
+
+1. Save tokens left unsaved by an earlier failed save (never refresh again).
+2. Reload the store: if another source or process already refreshed, adopt.
+3. Refresh; **save before** updating memory or returning. A failed save returns the error and keeps the tokens as `unsaved`.
+4. A rejected refresh token (a status in `REFRESH_TOKEN_REJECTED`): reload once more (a store without a lock may have been rotated), else `Error::ReauthRequired`.
+
+The critical section runs in a `tokio::spawn`ed task holding both guards, so a cancelled request cannot drop freshly refreshed tokens. Each safeguard has a test that fails without it (unsaved retry, mutex, reload, spawn, file lock, reload after rejection).
+
+What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; see `spec/README.md`):
+
+- **PKCE**: not documented. The authorize operation (`https://account.withings.com/oauth2_user/authorize2`) lists only `response_type`, `client_id`, `state`, `scope`, `redirect_uri` and `mode`; the token request schemas (`TokenRequestWithClientSecret`, `TokenRequestRefreshWithClientSecret`) have no `code_verifier`. None is sent.
+- **Revoke**: documented, but not with the client secret. Operation `oauth2-revoke` is `action=revoke` on `v2/oauth2` with `client_id`, `nonce`, `signature` and `userid` (a signed request: nonce from `signaturev2-getnonce`, HMAC per the "Signature hash protocol" page outside the spec). Not implemented; a logout deletes the local tokens.
+- **Which status means "refresh token invalid"**: not documented. The spec's "Response Status" section only gives families; `REFRESH_TOKEN_REJECTED` uses its "Authentication failed" codes (100..102, 200, 401). Any other status from the token endpoint is returned unchanged and keeps the stored tokens.
+
+### Request pipeline (`http.rs`)
+
+1. Get a token from the `TokenSource`.
+2. `POST {base_url}/{service}` with the form `action=<action>&<params>`, `Authorization: Bearer` and `User-Agent`.
+3. A non-success HTTP status is `Error::HttpStatus` (body truncated to 1 KiB). Withings itself answers HTTP 200 and puts the status in the envelope.
+4. Envelope status 401: call `renew(&rejected)` once; a different token is retried once (the whole form again), otherwise `Error::Unauthorized`. A second 401 is never renewed again.
+5. Status 601: `Error::RateLimited` at once. No sleep, no retry: the limit is about one request per user per 10 minutes.
+6. Any other non-zero status: `Error::Api { status, message }` (message truncated to 1 KiB). The `body` of a failed call is never decoded.
+7. Status 0: decode `body` with `serde_path_to_error`. `Error::Decode` carries the JSON path from the envelope root (`body.series[1].date`, plus the field name for a missing field) and a `DecodeReason`, never the body or serde's message: serde quotes the failing value, which is health data. The canary test (`http::tests::decode_errors_never_show_the_value_that_failed`) checks `Display`, `Debug` and the `source()` chain.
+
+### Errors (`error.rs`)
+
+- `Display` and `Error` are written by hand (no `thiserror`): `Transport`, `TokenSource` and `TokenStore` name the wrapped error's message, and `source()` returns *its* source, so a chain walk prints each message once; `Decode` shows the path and its `DecodeReason` and has no source.
+- No user data reaches an error: `HttpStatus { body }` keeps at most 1 KiB of a *non-2xx* body, `Unauthorized` / `RateLimited` / `Api` / `OAuth` keep Withings' `error` message (at most 1 KiB), never the `body`.
+- `Display` texts are not stable API. Anything a caller may branch on gets a field: the envelope `status` (`Error::status()`), `ReauthReason`.
+- All variants are `#[non_exhaustive]`. The only public constructors are `token_source` / `token_store`, for trait implementors.
+- Every fallible public function has `# Errors` (clippy `missing_errors_doc`); link to `Error#errors-of-a-request` instead of repeating the list.
+
+### Library conventions
+
+- TDD; tests are pure or use `wiremock` on localhost. No real network, no real clock in logic (inject it, as `RefreshingTokenSource::with_clock` does), no `~/.config`. Fake tokens and secrets only.
+- `reqwest` / `tokio` types must not appear in the public API.
+- Never print or log tokens or client secrets; types holding them redact them in `Debug`.
+- `spec/openapi.yaml` is the source of truth; never edit it by hand.
 
 ## Withings API behavior that shapes the code
 
