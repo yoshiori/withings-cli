@@ -86,12 +86,20 @@ pub struct Record {
 
 /// Name for a meastype id; unknown ids become `type_<id>`.
 pub fn type_name(id: i64) -> String {
-    TYPES.iter().find(|(t, _)| *t == id).map(|(_, name)| name.to_string()).unwrap_or_else(|| format!("type_{id}"))
+    TYPES
+        .iter()
+        .find(|(t, _)| *t == id)
+        .map(|(_, name)| name.to_string())
+        .unwrap_or_else(|| format!("type_{id}"))
 }
 
 /// Comma-separated names or ids, e.g. `weight,fat_ratio,76`.
 pub fn parse_types(list: &str) -> Result<Vec<i64>> {
-    list.split(',').map(str::trim).filter(|s| !s.is_empty()).map(type_id).collect()
+    list.split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(type_id)
+        .collect()
 }
 
 fn type_id(name: &str) -> Result<i64> {
@@ -102,7 +110,10 @@ fn type_id(name: &str) -> Result<i64> {
         Some((id, _)) => Ok(*id),
         None => {
             let known: Vec<_> = TYPES.iter().map(|(_, n)| *n).collect();
-            bail!("unknown measure type '{name}'; use one of {} or a numeric meastype id", known.join(", "))
+            bail!(
+                "unknown measure type '{name}'; use one of {} or a numeric meastype id",
+                known.join(", ")
+            )
         }
     }
 }
@@ -126,9 +137,22 @@ pub fn to_records<Tz: TimeZone>(groups: &[MeasureGroup], tz: &Tz) -> Vec<Record>
         .iter()
         .filter_map(|g| {
             let date = tz.timestamp_opt(g.date, 0).single()?.fixed_offset();
-            let values = g.measures.iter().map(|m| (type_name(m.kind), scaled(m.value, m.unit))).collect();
-            let category = if g.category == REAL_MEASUREMENT { "real" } else { "goal" };
-            Some(Record { date, grpid: g.grpid, category, values })
+            let values = g
+                .measures
+                .iter()
+                .map(|m| (type_name(m.kind), scaled(m.value, m.unit)))
+                .collect();
+            let category = if g.category == REAL_MEASUREMENT {
+                "real"
+            } else {
+                "goal"
+            };
+            Some(Record {
+                date,
+                grpid: g.grpid,
+                category,
+                values,
+            })
         })
         .collect();
     records.sort_by_key(|r| (r.date, r.grpid));
@@ -148,7 +172,10 @@ mod tests {
             grpid,
             date,
             category,
-            measures: measures.iter().map(|&(kind, value, unit)| RawMeasure { value, kind, unit }).collect(),
+            measures: measures
+                .iter()
+                .map(|&(kind, value, unit)| RawMeasure { value, kind, unit })
+                .collect(),
         }
     }
 
@@ -182,14 +209,22 @@ mod tests {
     #[test]
     fn flattens_groups_into_named_values_oldest_first() {
         let groups = [
-            group(2, 1_794_870_000, 1, &[(1, 6845, -2), (6, 185, -1), (999, 3, 0)]),
+            group(
+                2,
+                1_794_870_000,
+                1,
+                &[(1, 6845, -2), (6, 185, -1), (999, 3, 0)],
+            ),
             group(1, 1_794_783_600, 2, &[(1, 6300, -2)]),
         ];
         let records = to_records(&groups, &tokyo());
         assert_eq!(records.iter().map(|r| r.grpid).collect::<Vec<_>>(), [1, 2]);
         assert_eq!(records[0].category, "goal");
         let r = &records[1];
-        assert_eq!((r.category, r.date.to_rfc3339()), ("real", "2026-11-17T08:00:00+09:00".to_string()));
+        assert_eq!(
+            (r.category, r.date.to_rfc3339()),
+            ("real", "2026-11-17T08:00:00+09:00".to_string())
+        );
         assert_eq!(
             serde_json::to_string(r).unwrap(),
             r#"{"date":"2026-11-17T08:00:00+09:00","grpid":2,"category":"real","fat_ratio":18.5,"type_999":3.0,"weight":68.45}"#

@@ -35,8 +35,8 @@ composes with `jq`, cron jobs and agents.
 3. Build and log in once:
 
    ```sh
-   cargo install --path .     # installs ~/.cargo/bin/withings
-   withings auth --manual     # prints a URL; open it, allow access, paste the URL you land on
+   cargo install --path crates/withings-cli   # installs ~/.cargo/bin/withings
+   withings auth --manual                     # prints a URL; open it, allow access, paste the URL you land on
    ```
 
    Paste within 30 seconds: that is how long the authorization code lives.
@@ -86,7 +86,16 @@ withings raw v2/sleep getsummary startdateymd=2026-11-01 data_fields=total_sleep
 
 ## Development
 
+The repository is a Cargo workspace: the CLI is in `crates/withings-cli` and
+`crates/withings` is the (still empty) library it will be rebuilt on. The
+minimum supported Rust version is 1.89.
+
 ```sh
-cargo test
-cargo clippy --all-targets
+cargo test --workspace
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 ```
+
+## License
+
+Licensed under either of [Apache License, Version 2.0](LICENSE-APACHE) or
+[MIT license](LICENSE-MIT) at your option.

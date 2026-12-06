@@ -104,7 +104,11 @@ struct RangeArgs {
 
 impl RangeArgs {
     fn range(&self) -> Range {
-        Range { since: self.since, until: self.until, lastupdate: self.lastupdate }
+        Range {
+            since: self.since,
+            until: self.until,
+            lastupdate: self.lastupdate,
+        }
     }
 }
 
@@ -134,27 +138,54 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
     let items = match cli.command {
         Command::Auth { manual } => return auth(manual),
-        Command::Measure { types, all, category, range } => measure(&types, all, category, &range.range())?,
+        Command::Measure {
+            types,
+            all,
+            category,
+            range,
+        } => measure(&types, all, category, &range.range())?,
         Command::Activity(args) => series("v2/measure", "getactivity", "activities", &args)?,
         Command::Sleep(args) => series("v2/sleep", "getsummary", "series", &args)?,
         Command::Workouts(args) => series("v2/measure", "getworkouts", "series", &args)?,
         Command::SleepDetail(args) => {
             let bodies = per_day("v2/sleep", "get", &args, SLEEP_DAY_START)?;
-            let items: Vec<Value> = bodies.iter().flat_map(|b| b.get("series").and_then(Value::as_array).cloned().unwrap_or_default()).collect();
+            let items: Vec<Value> = bodies
+                .iter()
+                .flat_map(|b| {
+                    b.get("series")
+                        .and_then(Value::as_array)
+                        .cloned()
+                        .unwrap_or_default()
+                })
+                .collect();
             sleep_detail::segments(&items, &Local)?
         }
         Command::Intraday(args) => {
-            let bodies = per_day("v2/measure", "getintradayactivity", &args, TimeDelta::zero())?;
+            let bodies = per_day(
+                "v2/measure",
+                "getintradayactivity",
+                &args,
+                TimeDelta::zero(),
+            )?;
             let mut rows = Vec::new();
             for body in &bodies {
                 rows.extend(intraday::rows(body, &Local)?);
             }
             rows
         }
-        Command::Raw { service, action, params } => {
+        Command::Raw {
+            service,
+            action,
+            params,
+        } => {
             let client = api::Client::new()?;
             let tokens = fresh_tokens(&client)?;
-            let body = client.call(&tokens.access_token, &service, &action, &parse_pairs(&params)?)?;
+            let body = client.call(
+                &tokens.access_token,
+                &service,
+                &action,
+                &parse_pairs(&params)?,
+            )?;
             vec![body]
         }
     };
@@ -165,7 +196,10 @@ fn main() -> Result<()> {
 fn measure(types: &str, all: bool, category: Category, range: &Range) -> Result<Vec<Value>> {
     let mut params = timestamp_params(range, &Local);
     if !all {
-        let ids: Vec<String> = measure::parse_types(types)?.iter().map(i64::to_string).collect();
+        let ids: Vec<String> = measure::parse_types(types)?
+            .iter()
+            .map(i64::to_string)
+            .collect();
         params.push(("meastypes".into(), ids.join(",")));
     }
     match category {
@@ -176,12 +210,21 @@ fn measure(types: &str, all: bool, category: Category, range: &Range) -> Result<
     let client = api::Client::new()?;
     let tokens = fresh_tokens(&client)?;
     let groups: Vec<measure::MeasureGroup> = client
-        .call_all(&tokens.access_token, "measure", "getmeas", &params, "measuregrps")?
+        .call_all(
+            &tokens.access_token,
+            "measure",
+            "getmeas",
+            &params,
+            "measuregrps",
+        )?
         .into_iter()
         .map(serde_json::from_value)
         .collect::<Result<_, _>>()
         .context("Withings sent a measure group in an unexpected shape")?;
-    measure::to_records(&groups, &Local).iter().map(|r| Ok(serde_json::to_value(r)?)).collect()
+    measure::to_records(&groups, &Local)
+        .iter()
+        .map(|r| Ok(serde_json::to_value(r)?))
+        .collect()
 }
 
 fn series(service: &str, action: &str, list_key: &str, args: &SeriesArgs) -> Result<Vec<Value>> {
@@ -196,14 +239,26 @@ fn series(service: &str, action: &str, list_key: &str, args: &SeriesArgs) -> Res
 
 /// Calls `action` once per day of the range (Withings cuts long `v2/sleep get`
 /// answers short without saying so) and returns every body.
-fn per_day(service: &str, action: &str, args: &DayArgs, day_start: TimeDelta) -> Result<Vec<Value>> {
-    let range = Range { since: args.since, until: args.until, lastupdate: None };
+fn per_day(
+    service: &str,
+    action: &str,
+    args: &DayArgs,
+    day_start: TimeDelta,
+) -> Result<Vec<Value>> {
+    let range = Range {
+        since: args.since,
+        until: args.until,
+        lastupdate: None,
+    };
     let client = api::Client::new()?;
     let tokens = fresh_tokens(&client)?;
     day_windows(&range, Local::now().date_naive(), &Local, day_start)
         .into_iter()
         .map(|(start, end)| {
-            let mut params = vec![("startdate".to_string(), start.to_string()), ("enddate".to_string(), end.to_string())];
+            let mut params = vec![
+                ("startdate".to_string(), start.to_string()),
+                ("enddate".to_string(), end.to_string()),
+            ];
             if let Some(fields) = &args.fields {
                 params.push(("data_fields".into(), fields.clone()));
             }
@@ -215,13 +270,27 @@ fn per_day(service: &str, action: &str, args: &DayArgs, day_start: TimeDelta) ->
 fn auth(manual: bool) -> Result<()> {
     let creds = load_credentials()?;
     let state = uuid::Uuid::new_v4().to_string();
-    eprintln!("Open this URL in a browser and allow access:\n\n{}\n", authorize_url(&creds.client_id, &creds.redirect_uri, &state));
-    let redirect = if manual { read_pasted_redirect()? } else { catch_redirect(&creds)? };
+    eprintln!(
+        "Open this URL in a browser and allow access:\n\n{}\n",
+        authorize_url(&creds.client_id, &creds.redirect_uri, &state)
+    );
+    let redirect = if manual {
+        read_pasted_redirect()?
+    } else {
+        catch_redirect(&creds)?
+    };
     let code = code_from_redirect(&redirect, &state)?;
     // The code is valid for only 30 seconds: exchange it right away.
-    let tokens = tokens_from(api::Client::new()?.exchange_code(&creds, &code)?, Utc::now().timestamp());
+    let tokens = tokens_from(
+        api::Client::new()?.exchange_code(&creds, &code)?,
+        Utc::now().timestamp(),
+    );
     write_json(&tokens_path(), &tokens, true)?;
-    eprintln!("Logged in as Withings user {}. Tokens saved to {}.", tokens.userid, tokens_path().display());
+    eprintln!(
+        "Logged in as Withings user {}. Tokens saved to {}.",
+        tokens.userid,
+        tokens_path().display()
+    );
     Ok(())
 }
 
@@ -235,38 +304,56 @@ fn read_pasted_redirect() -> Result<String> {
 
 /// Serves the redirect URI's port on localhost until the browser comes back.
 fn catch_redirect(creds: &Credentials) -> Result<String> {
-    let url = url::Url::parse(&creds.redirect_uri).with_context(|| format!("redirect URI {} is not a URL", creds.redirect_uri))?;
+    let url = url::Url::parse(&creds.redirect_uri)
+        .with_context(|| format!("redirect URI {} is not a URL", creds.redirect_uri))?;
     let host = url.host_str().unwrap_or_default();
     if url.scheme() != "http" || !matches!(host, "localhost" | "127.0.0.1") {
-        bail!("cannot listen on {}; run `withings auth --manual` and paste the redirected URL", creds.redirect_uri);
+        bail!(
+            "cannot listen on {}; run `withings auth --manual` and paste the redirected URL",
+            creds.redirect_uri
+        );
     }
     let port = url.port_or_known_default().unwrap_or(80);
-    let server = tiny_http::Server::http(("127.0.0.1", port))
-        .map_err(|e| anyhow::anyhow!("cannot listen on port {port} ({e}); free the port or use --manual"))?;
+    let server = tiny_http::Server::http(("127.0.0.1", port)).map_err(|e| {
+        anyhow::anyhow!("cannot listen on port {port} ({e}); free the port or use --manual")
+    })?;
     eprintln!("Waiting for the browser on {} ...", creds.redirect_uri);
     let deadline = Instant::now() + AUTH_WAIT;
     while Instant::now() < deadline {
-        let Some(request) = server.recv_timeout(LISTENER_POLL)? else { continue };
+        let Some(request) = server.recv_timeout(LISTENER_POLL)? else {
+            continue;
+        };
         if !request.url().starts_with(url.path()) {
             request.respond(tiny_http::Response::empty(404))?;
             continue;
         }
         let redirect = request.url().to_string();
-        request.respond(tiny_http::Response::from_string("withings: done. You can close this tab."))?;
+        request.respond(tiny_http::Response::from_string(
+            "withings: done. You can close this tab.",
+        ))?;
         return Ok(redirect);
     }
-    bail!("no answer from the browser within {} minutes; run `withings auth` again", AUTH_WAIT.as_secs() / 60)
+    bail!(
+        "no answer from the browser within {} minutes; run `withings auth` again",
+        AUTH_WAIT.as_secs() / 60
+    )
 }
 
 fn fresh_tokens(client: &api::Client) -> Result<Tokens> {
     let Some(tokens) = read_json::<Tokens>(&tokens_path())? else {
-        bail!("not logged in: {} is missing; run `withings auth` first", tokens_path().display());
+        bail!(
+            "not logged in: {} is missing; run `withings auth` first",
+            tokens_path().display()
+        );
     };
     let now = Utc::now().timestamp();
     if !needs_refresh(&tokens, now) {
         return Ok(tokens);
     }
-    let refreshed = tokens_from(client.refresh(&load_credentials()?, &tokens.refresh_token)?, now);
+    let refreshed = tokens_from(
+        client.refresh(&load_credentials()?, &tokens.refresh_token)?,
+        now,
+    );
     // Withings rotates the refresh token; the old one stops working 8 hours later.
     write_json(&tokens_path(), &refreshed, true)?;
     Ok(refreshed)

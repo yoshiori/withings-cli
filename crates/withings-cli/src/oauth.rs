@@ -2,8 +2,8 @@
 //! the tokens it yields.
 
 use anyhow::{Result, bail};
-use url::Url;
 use serde::{Deserialize, Serialize};
+use url::Url;
 
 pub const AUTHORIZE_URL: &str = "https://account.withings.com/oauth2_user/authorize2";
 /// Body measurements need user.metrics; activity, sleep and workouts need
@@ -50,18 +50,35 @@ pub fn authorize_url(client_id: &str, redirect_uri: &str, state: &str) -> String
 /// `<code>&state=...`.
 pub fn code_from_redirect(redirect: &str, expected_state: &str) -> Result<String> {
     let query = query_part(redirect.trim());
-    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes()).into_owned().collect();
+    let pairs: Vec<(String, String)> = url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
     let param = |name: &str| {
-        pairs.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).or_else(|| {
-            // A bare first item (`<code>&state=...`) is the code without its key.
-            (name == "code").then(|| pairs.first().filter(|(_, v)| v.is_empty()).map(|(k, _)| k.clone())).flatten()
-        })
+        pairs
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.clone())
+            .or_else(|| {
+                // A bare first item (`<code>&state=...`) is the code without its key.
+                (name == "code")
+                    .then(|| {
+                        pairs
+                            .first()
+                            .filter(|(_, v)| v.is_empty())
+                            .map(|(k, _)| k.clone())
+                    })
+                    .flatten()
+            })
     };
     if param("state").as_deref() != Some(expected_state) {
-        bail!("the redirect's state does not match this login; start `withings auth` again and use the newest URL");
+        bail!(
+            "the redirect's state does not match this login; start `withings auth` again and use the newest URL"
+        );
     }
     if let Some(error) = param("error") {
-        bail!("Withings refused the authorization ({error}); allow access on the consent page and try again");
+        bail!(
+            "Withings refused the authorization ({error}); allow access on the consent page and try again"
+        );
     }
     match param("code") {
         Some(code) if !code.is_empty() => Ok(code),
@@ -81,7 +98,12 @@ pub fn tokens_from(body: TokenBody, now: i64) -> Tokens {
         serde_json::Value::String(s) => s,
         other => other.to_string(),
     };
-    Tokens { userid, access_token: body.access_token, refresh_token: body.refresh_token, expires_at: now + body.expires_in }
+    Tokens {
+        userid,
+        access_token: body.access_token,
+        refresh_token: body.refresh_token,
+        expires_at: now + body.expires_in,
+    }
 }
 
 pub fn needs_refresh(tokens: &Tokens, now: i64) -> bool {
@@ -94,7 +116,12 @@ mod tests {
 
     #[test]
     fn authorize_url_carries_client_scope_redirect_and_state() {
-        let url = url::Url::parse(&authorize_url("cid", "http://localhost:8765/callback", "s1")).unwrap();
+        let url = url::Url::parse(&authorize_url(
+            "cid",
+            "http://localhost:8765/callback",
+            "s1",
+        ))
+        .unwrap();
         let q: std::collections::HashMap<_, _> = url.query_pairs().into_owned().collect();
         assert!(url.as_str().starts_with(AUTHORIZE_URL));
         assert_eq!(q["response_type"], "code");
@@ -106,17 +133,27 @@ mod tests {
 
     #[test]
     fn reads_the_code_from_the_redirect() {
-        let code = code_from_redirect("http://localhost:8765/callback?code=abc&state=s1", "s1").unwrap();
+        let code =
+            code_from_redirect("http://localhost:8765/callback?code=abc&state=s1", "s1").unwrap();
         assert_eq!(code, "abc");
         // The local listener only sees the path and query.
-        assert_eq!(code_from_redirect("/callback?state=s1&code=xyz", "s1").unwrap(), "xyz");
+        assert_eq!(
+            code_from_redirect("/callback?state=s1&code=xyz", "s1").unwrap(),
+            "xyz"
+        );
     }
 
     #[test]
     fn accepts_partial_copies_of_the_redirect() {
         // Copying from the address bar often loses the start of the URL.
-        assert_eq!(code_from_redirect("?code=abc&state=s1", "s1").unwrap(), "abc");
-        assert_eq!(code_from_redirect("code=abc&state=s1", "s1").unwrap(), "abc");
+        assert_eq!(
+            code_from_redirect("?code=abc&state=s1", "s1").unwrap(),
+            "abc"
+        );
+        assert_eq!(
+            code_from_redirect("code=abc&state=s1", "s1").unwrap(),
+            "abc"
+        );
         assert_eq!(code_from_redirect("abc&state=s1\n", "s1").unwrap(), "abc");
     }
 
@@ -139,12 +176,25 @@ mod tests {
         )
         .unwrap();
         let t = tokens_from(body, 1_000);
-        assert_eq!(t, Tokens { userid: "12345".into(), access_token: "a".into(), refresh_token: "r".into(), expires_at: 11_800 });
+        assert_eq!(
+            t,
+            Tokens {
+                userid: "12345".into(),
+                access_token: "a".into(),
+                refresh_token: "r".into(),
+                expires_at: 11_800
+            }
+        );
     }
 
     #[test]
     fn refreshes_shortly_before_expiry() {
-        let t = Tokens { userid: "1".into(), access_token: "a".into(), refresh_token: "r".into(), expires_at: 10_000 };
+        let t = Tokens {
+            userid: "1".into(),
+            access_token: "a".into(),
+            refresh_token: "r".into(),
+            expires_at: 10_000,
+        };
         assert!(!needs_refresh(&t, 10_000 - REFRESH_MARGIN_SECONDS - 1));
         assert!(needs_refresh(&t, 10_000 - REFRESH_MARGIN_SECONDS));
         assert!(needs_refresh(&t, 20_000));

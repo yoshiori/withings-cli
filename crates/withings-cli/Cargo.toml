@@ -1,0 +1,36 @@
+[package]
+name = "withings-cli"
+description = "Command-line client for the Withings API: body measurements, activity, sleep, workouts and raw calls"
+# The repository README documents the CLI until the crate gets its own.
+readme = "../../README.md"
+keywords = ["withings", "health", "cli"]
+categories = ["command-line-utilities"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "withings"
+path = "src/main.rs"
+# The bin shares its name with the `withings` lib, so documenting both would
+# write to the same target/doc/withings/ directory (rust-lang/cargo#6313).
+doc = false
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tiny_http = "0.12"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true
