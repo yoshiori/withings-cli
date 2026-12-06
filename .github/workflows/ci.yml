@@ -74,3 +74,18 @@ jobs:
       # resolves it against the library packaged alongside it instead of
       # crates.io, and the CLI can be packaged before that version is published.
       - run: cargo package -p withings -p withings-cli
+
+  # Compares the library's public API with the newest `withings` on crates.io
+  # and fails if the change needs a bigger version bump than Cargo.toml has.
+  # A new 0.x minor (0.1 -> 0.2) may break anything, so the job passes while
+  # main is a minor ahead of crates.io; once the version stops moving (main
+  # at the published version, or a 0.2.x patch) an accidental break fails it.
+  # Both the action and the tool are pinned, so new lints arrive by choice.
+  semver:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: obi1kenobi/cargo-semver-checks-action@v2.10
+        with:
+          package: withings
+          version: 0.52.0

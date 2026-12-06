@@ -21,6 +21,7 @@ cargo clippy -p withings --no-default-features --all-targets -- -D warnings  # l
 cargo test -p withings --no-default-features   # includes tests/no_tls.rs
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
 cargo package -p withings -p withings-cli --allow-dirty  # together: the CLI needs the unpublished lib
+cargo semver-checks -p withings   # API vs the newest crates.io release (CI job `semver`)
 cargo +1.89 test --workspace --all-features    # MSRV, as CI runs it
 cargo install --path crates/withings-cli   # install ~/.cargo/bin/withings
 cargo run -p withings-cli -- measure --since 2026-11-01 -f table
@@ -40,7 +41,8 @@ MSRV is 1.89 (checked in CI); develop on stable. There is no `rust-toolchain.tom
   material, so it is not in either package; the library's spec checks skip
   themselves in a packaged copy (see "Fixtures and spec conformance").
 - `.github/workflows/ci.yml`: fmt, clippy (also the library without TLS),
-  test (stable and MSRV, also the library without TLS), doc, package
+  test (stable and MSRV, also the library without TLS), doc, package,
+  semver (`cargo semver-checks` of `withings` against its newest crates.io release)
 - `LICENSE-MIT`, `LICENSE-APACHE`: symlinked into each crate so they ship in the package
 - `CHANGELOG.md`: Keep a Changelog; add entries under `[Unreleased]`
 
@@ -143,9 +145,12 @@ What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; s
 - Keep the "What has been checked" sections (`lib.rs`, crate README) true:
   `Activity`, `SleepSummary` and `Workout` are unverified against real
   responses until a real-data run says otherwise.
-- After the first crates.io release, add a CI job running
-  `cargo semver-checks -p withings` against the newest published version, as
-  oura-rs does. It cannot run before there is a published baseline.
+- The CI job `semver` runs `cargo semver-checks` of `withings` against its
+  newest crates.io release, as oura-rs does. When it fails, the change breaks
+  the API for semver: while 0.x, it ships only in the next minor version
+  (0.1.x -> 0.2.0), never in a patch, and the CHANGELOG lists it (a model
+  change under `### Model corrections`). Bump the version; do not weaken or
+  skip the check.
 
 ## CLI architecture (`crates/withings-cli/src/`)
 
