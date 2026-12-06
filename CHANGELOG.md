@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-06
+
 ### Added
 
 - `withings sync --out DIR` (`withings-cli`): keeps a local copy of the
@@ -163,5 +165,6 @@ default range (the last 7 days: `--since` 6 days before `--until`).
   `WITHINGS_CLIENT_SECRET` are required by every data command (before,
   only when a refresh was due).
 
-[Unreleased]: https://github.com/yoshiori/withings-cli/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/yoshiori/withings-cli/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/yoshiori/withings-cli/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/yoshiori/withings-cli/releases/tag/v0.1.0
