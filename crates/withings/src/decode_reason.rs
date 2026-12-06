@@ -93,6 +93,18 @@ impl fmt::Display for JsonKind {
 ///
 /// It holds no text or number from the response: every variant is built
 /// from serde's fixed wording through a closed mapping.
+///
+/// The enum and its struct variants are `#[non_exhaustive]`: match them
+/// with `..`, so that variants and fields can be added in a minor release.
+///
+/// ```
+/// use withings::{DecodeReason, JsonKind};
+///
+/// fn is_null_for_required(reason: &DecodeReason) -> bool {
+///     matches!(reason, DecodeReason::InvalidType { found: JsonKind::Null, .. })
+/// }
+/// # let _ = is_null_for_required;
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DecodeReason {
@@ -101,6 +113,7 @@ pub enum DecodeReason {
     MissingField,
     /// The value has a different JSON type than the model expects, such as a
     /// string where an integer belongs, or `null` where a value is required.
+    #[non_exhaustive]
     InvalidType {
         /// What the model expects.
         expected: JsonKind,
@@ -109,6 +122,7 @@ pub enum DecodeReason {
     },
     /// The value has the right JSON type but is out of range or not allowed,
     /// such as a negative number for an unsigned field.
+    #[non_exhaustive]
     InvalidValue {
         /// What the model expects.
         expected: JsonKind,
@@ -119,6 +133,7 @@ pub enum DecodeReason {
     /// rejected.
     Unparseable,
     /// The response is not valid JSON.
+    #[non_exhaustive]
     Syntax {
         /// The line of the first invalid character (1-based).
         line: usize,
@@ -130,6 +145,39 @@ pub enum DecodeReason {
     /// Any other reason; no detail is kept.
     Other,
 }
+
+/// Pins that the struct variants of [`DecodeReason`] are `#[non_exhaustive]`
+/// (other crates cannot build them, so fields can be added later):
+///
+/// ```compile_fail
+/// use withings::{DecodeReason, JsonKind};
+/// let _ = DecodeReason::InvalidType { expected: JsonKind::Integer, found: JsonKind::String };
+/// ```
+///
+/// ```compile_fail
+/// use withings::{DecodeReason, JsonKind};
+/// let _ = DecodeReason::InvalidValue { expected: JsonKind::Integer, found: JsonKind::Integer };
+/// ```
+///
+/// ```compile_fail
+/// let _ = withings::DecodeReason::Syntax { line: 1, column: 1 };
+/// ```
+///
+/// ```
+/// use withings::{DecodeReason, JsonKind};
+/// // The same paths compile in a pattern with `..`.
+/// fn known(reason: DecodeReason) -> bool {
+///     matches!(
+///         reason,
+///         DecodeReason::InvalidType { expected: JsonKind::Integer, .. }
+///             | DecodeReason::InvalidValue { found: JsonKind::Integer, .. }
+///             | DecodeReason::Syntax { line: 1, .. }
+///     )
+/// }
+/// # let _ = known;
+/// ```
+#[cfg(doctest)]
+struct NonExhaustiveVariants;
 
 const MISSING_FIELD: &str = "missing field `";
 const INVALID_TYPE: &str = "invalid type: ";

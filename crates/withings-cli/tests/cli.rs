@@ -29,13 +29,13 @@ async fn logged_in(server: &MockServer) -> Sandbox {
 // ---- Days and request forms ----
 
 #[tokio::test]
-async fn daily_lists_default_to_today_and_seven_days_before() {
+async fn daily_lists_default_to_the_last_7_days_ending_today() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v2/sleep"))
         .and(FormIs::new(&[
             ("action", "getsummary"),
-            ("startdateymd", "2026-11-29"),
+            ("startdateymd", "2026-11-30"),
             ("enddateymd", "2026-12-06"),
         ]))
         .respond_with(ok(empty_page()))
@@ -57,7 +57,7 @@ async fn a_given_until_moves_the_default_since_with_it() {
         .and(path("/v2/measure"))
         .and(FormIs::new(&[
             ("action", "getworkouts"),
-            ("startdateymd", "2026-11-03"),
+            ("startdateymd", "2026-11-04"),
             ("enddateymd", "2026-11-10"),
             ("data_fields", "calories"),
         ]))
@@ -73,12 +73,12 @@ async fn a_given_until_moves_the_default_since_with_it() {
 }
 
 #[tokio::test]
-async fn day_by_day_commands_default_to_eight_days_ending_today() {
+async fn day_by_day_commands_default_to_the_last_7_days_ending_today() {
     let server = MockServer::start().await;
     Mock::given(method("POST"))
         .and(path("/v2/sleep"))
         .respond_with(ok(json!({"series": []})))
-        .expect(8)
+        .expect(7)
         .mount(&server)
         .await;
     let sandbox = logged_in(&server).await;
@@ -86,18 +86,18 @@ async fn day_by_day_commands_default_to_eight_days_ending_today() {
     sandbox.run(&["sleep-detail"]).assert_success();
 
     let forms = received_forms(&server).await;
-    // The sleep day 2026-11-29 starts at noon the day before, in Tokyo.
+    // The sleep day 2026-11-30 starts at noon the day before, in Tokyo.
     assert_eq!(
         forms[0].1,
         [
             ("action".to_owned(), "get".to_owned()),
-            ("startdate".to_owned(), "1795834800".to_owned()),
-            ("enddate".to_owned(), "1795921199".to_owned()),
+            ("startdate".to_owned(), "1795921200".to_owned()),
+            ("enddate".to_owned(), "1796007599".to_owned()),
         ]
     );
     // 2026-12-06 is the last: 2026-12-05T12:00+09:00 to 2026-12-06T11:59:59.
-    assert_eq!(forms[7].1[1].1, "1796439600");
-    assert_eq!(forms[7].1[2].1, "1796525999");
+    assert_eq!(forms[6].1[1].1, "1796439600");
+    assert_eq!(forms[6].1[2].1, "1796525999");
 }
 
 #[tokio::test]
@@ -576,11 +576,11 @@ async fn json_lines_of_earlier_pages_are_printed_before_a_later_page_fails() {
         .and(path("/v2/measure"))
         .and(FormIs::new(&[
             ("action", "getactivity"),
-            ("startdateymd", "2026-11-29"),
+            ("startdateymd", "2026-11-30"),
             ("enddateymd", "2026-12-06"),
         ]))
         .respond_with(ok(
-            json!({"activities": [{"date": "2026-11-29"}], "more": true, "offset": 1}),
+            json!({"activities": [{"date": "2026-11-30"}], "more": true, "offset": 1}),
         ))
         .expect(1)
         .mount(&server)
@@ -597,7 +597,7 @@ async fn json_lines_of_earlier_pages_are_printed_before_a_later_page_fails() {
     let output = sandbox.run(&["activity"]);
 
     output.assert_failure(1, "601");
-    assert_eq!(output.stdout, "{\"date\":\"2026-11-29\"}\n");
+    assert_eq!(output.stdout, "{\"date\":\"2026-11-30\"}\n");
 }
 
 // ---- login and logout ----
@@ -695,6 +695,31 @@ async fn manual_login_rejects_a_redirect_with_another_state() {
 
     output.assert_failure(1, "`state` does not match");
     output.assert_no_secrets(&["the-code"]);
+    assert!(!sandbox.token_file().exists());
+}
+
+/// `state` protects error redirects too (RFC 6749 §10.12): a forged
+/// `?error=access_denied` is a state mismatch, not the user declining.
+#[tokio::test]
+async fn manual_login_checks_the_state_of_an_error_redirect() {
+    let server = MockServer::start().await;
+    mount_code_exchange(&server, "the-code", DEFAULT_REDIRECT, 0).await;
+    let sandbox = Sandbox::new(&server.uri()).with_app();
+
+    let mut running = sandbox.spawn(&["login", "--manual"]);
+    running.wait_for_stderr("/oauth2_user/authorize2?");
+    running.write_stdin("error=access_denied&state=forged-state\n");
+    let forged = running.finish();
+
+    forged.assert_failure(1, "`state` does not match");
+    assert!(!forged.stderr.contains("access_denied"), "{forged:#?}");
+
+    let mut running = sandbox.spawn(&["login", "--manual"]);
+    let state = state_of(&running.wait_for_stderr("/oauth2_user/authorize2?"));
+    running.write_stdin(&format!("error=access_denied&state={state}\n"));
+    let declined = running.finish();
+
+    declined.assert_failure(1, "(access_denied)");
     assert!(!sandbox.token_file().exists());
 }
 

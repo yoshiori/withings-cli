@@ -1,5 +1,6 @@
 //! Checks the typed endpoints and models against `spec/openapi.yaml`
-//! (outside the crate, so this only runs from the repository).
+//! (outside the crate, so this only runs from the repository; a packaged
+//! copy of the crate skips it, see [`load_spec`]).
 //!
 //! The Withings spec describes responses loosely: no property is marked
 //! required, `v2/sleep get` calls its array of segments an object, and the
@@ -130,13 +131,26 @@ const BASE_URL: &str = "https://wbsapi.withings.net/";
 
 // --- Loading the spec --------------------------------------------------------
 
-fn load_spec() -> Value {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../spec/openapi.yaml");
+/// Cargo adds this file to every package it builds, so its presence means
+/// the crate is a packaged copy (a crates.io download, or `cargo package`'s
+/// verification), not the repository.
+const PACKAGED_MARKER: &str = "Cargo.toml.orig";
+
+/// The spec, or `None` in a packaged copy of the crate: the spec is
+/// Withings' document and is not shipped in the package, so the checks run
+/// only from the repository. There a missing spec fails the test.
+fn load_spec() -> Option<Value> {
+    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
+    let path = manifest_dir.join("../../spec/openapi.yaml");
+    if !path.exists() && manifest_dir.join(PACKAGED_MARKER).exists() {
+        eprintln!("spec/openapi.yaml is not in the package; the spec checks run in the repository");
+        return None;
+    }
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("cannot read {}: {e}", path.display()));
     let mut docs = YamlLoader::load_from_str(&text).unwrap();
     assert_eq!(docs.len(), 1, "expected one YAML document");
-    to_json(docs.remove(0))
+    Some(to_json(docs.remove(0)))
 }
 
 /// YAML to JSON; non-string keys (such as the response code `200`) become
@@ -289,7 +303,7 @@ fn check_model<T>(
 
 #[test]
 fn every_implemented_operation_is_in_the_spec_with_its_parameters() {
-    let spec = load_spec();
+    let Some(spec) = load_spec() else { return };
     for (id, service, action, sent, list_key) in OPERATIONS {
         let (path, op) = operation(&spec, id);
         assert_eq!(path.trim(), format!("{BASE_URL}{service}"), "{id}");
@@ -326,7 +340,7 @@ fn every_implemented_operation_is_in_the_spec_with_its_parameters() {
 
 #[test]
 fn the_meastype_table_equals_the_known_measure_types() {
-    let spec = load_spec();
+    let Some(spec) = load_spec() else { return };
     let (_, op) = operation(&spec, "measure-getmeas");
     let table = table_codes(
         parameter(op, "meastype").unwrap()["description"]
@@ -341,7 +355,7 @@ fn the_meastype_table_equals_the_known_measure_types() {
 
 #[test]
 fn the_sleep_state_table_equals_the_known_states() {
-    let spec = load_spec();
+    let Some(spec) = load_spec() else { return };
     let (_, op) = operation(&spec, "sleepv2-get");
     let state = &response_body(op)["properties"]["series"]["properties"]["state"];
     let table = table_codes(state["description"].as_str().unwrap());
@@ -353,7 +367,7 @@ fn the_sleep_state_table_equals_the_known_states() {
 
 #[test]
 fn the_measure_categories_are_the_documented_ones() {
-    let spec = load_spec();
+    let Some(spec) = load_spec() else { return };
     let (_, op) = operation(&spec, "measure-getmeas");
     let description = parameter(op, "category").unwrap()["description"]
         .as_str()
@@ -370,7 +384,7 @@ fn the_measure_categories_are_the_documented_ones() {
 
 #[test]
 fn models_match_their_schemas() {
-    let spec = load_spec();
+    let Some(spec) = load_spec() else { return };
     let schemas = &spec["components"]["schemas"];
     check_model::<MeasureGroup>(
         &spec,

@@ -1,9 +1,8 @@
 [package]
 name = "withings-cli"
-description = "Command-line client for the Withings API: body measurements, activity, sleep, workouts and raw calls"
-# The repository README documents the CLI until the crate gets its own.
-readme = "../../README.md"
-keywords = ["withings", "health", "cli"]
+description = "Command-line client for the Withings API: body measurements, activity, sleep and workouts as JSON Lines, JSON or a table"
+readme = "README.md"
+keywords = ["withings", "health", "weight", "sleep", "cli"]
 categories = ["command-line-utilities"]
 version.workspace = true
 edition.workspace = true

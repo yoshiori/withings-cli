@@ -128,7 +128,8 @@ mod tests {
 
     #[test]
     fn other_library_errors_keep_their_message() {
-        let error = withings::oauth::parse_redirect("error=access_denied", "s").unwrap_err();
+        let error =
+            withings::oauth::parse_redirect("error=access_denied&state=s", "s").unwrap_err();
         let expected = error.to_string();
         assert_eq!(CliError::from(error).to_string(), expected);
     }

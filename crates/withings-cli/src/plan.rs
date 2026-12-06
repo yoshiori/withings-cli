@@ -1,8 +1,8 @@
 //! Turns the data commands' arguments into what to request. Pure: "today"
 //! is passed in, and usage errors come out before anything is sent.
 
+use jiff::Timestamp;
 use jiff::civil::Date;
-use jiff::{Timestamp, ToSpan as _};
 use withings::DayRange;
 use withings::models::{MeasureCategory, MeasureType, parse_types};
 
@@ -11,10 +11,6 @@ use crate::error::CliError;
 
 pub type Params = Vec<(String, String)>;
 
-/// Without `--since`, a range that needs both ends starts this many days
-/// before its last day (so it covers this many days and one more), as in
-/// `ouraring`.
-pub const DEFAULT_SPAN_DAYS: i64 = 7;
 const DATA_FIELDS: &str = "data_fields";
 
 /// A day range as typed: either end may be missing.
@@ -25,10 +21,6 @@ pub struct Days {
 }
 
 impl Days {
-    fn is_empty(self) -> bool {
-        self.since.is_none() && self.until.is_none()
-    }
-
     fn check_order(self) -> Result<(), CliError> {
         match (self.since, self.until) {
             (Some(since), Some(until)) if since > until => Err(CliError::usage(format!(
@@ -39,22 +31,20 @@ impl Days {
         }
     }
 
-    /// Both ends: `until` defaults to `today`, `since` to
-    /// [`DEFAULT_SPAN_DAYS`] days before `until`.
+    /// The range of a command that needs both ends. Open ends stay open: the
+    /// library fills them when it builds the requests
+    /// ([`DayRange::days`]), `--until` with `today` and `--since` so that
+    /// the range holds [`withings::DEFAULT_SPAN_DAYS`] days (7, both ends
+    /// included). A `--since` after that `--until` is a usage error.
     pub fn resolve(self, today: Date) -> Result<DayRange, CliError> {
-        let until = self.until.unwrap_or(today);
-        let since = match self.since {
-            Some(since) => since,
-            None => until
-                .checked_sub(DEFAULT_SPAN_DAYS.days())
-                .map_err(|e| CliError::usage(format!("--until {until} is too early ({e})")))?,
-        };
+        let range = DayRange::new(self.since, self.until);
+        let (since, until) = range.days(today);
         Days {
             since: Some(since),
             until: Some(until),
         }
         .check_order()?;
-        Ok(DayRange::new(Some(since), Some(until)))
+        Ok(range)
     }
 }
 
@@ -140,7 +130,7 @@ pub struct ListPlan {
 
 /// Plans `activity`, `sleep` or `workouts`: both days are always sent
 /// (Withings fails these requests otherwise), except when only
-/// `--lastupdate` is given, which is sent alone.
+/// `--lastupdate` is given, which is sent alone ([`DayRange::ymd_params`]).
 pub fn plan_daily(
     daily: Daily,
     days: Days,
@@ -149,12 +139,7 @@ pub fn plan_daily(
     today: Date,
 ) -> Result<ListPlan, CliError> {
     let lastupdate = lastupdate(unix_lastupdate)?;
-    let range = if lastupdate.is_some() && days.is_empty() {
-        DayRange::default()
-    } else {
-        days.resolve(today)?
-    };
-    let mut params = range.ymd_params(lastupdate, today);
+    let mut params = days.resolve(today)?.ymd_params(lastupdate, today);
     if let Some(fields) = fields {
         params.push((DATA_FIELDS.to_owned(), fields.to_owned()));
     }
@@ -207,18 +192,27 @@ mod tests {
     }
 
     #[test]
-    fn a_range_defaults_to_today_and_seven_days_before() {
+    fn a_range_defaults_to_the_last_7_days_ending_today() {
+        // 11-30 to 12-06, both included: 7 days.
         assert_eq!(
-            Days::default().resolve(TODAY).unwrap(),
-            DayRange::new(Some(date(2026, 11, 29)), Some(TODAY))
+            Days::default().resolve(TODAY).unwrap().days(TODAY),
+            (date(2026, 11, 30), TODAY)
         );
+        // Only --until: the 7 days ending with it.
         assert_eq!(
-            days(None, Some(date(2026, 11, 10))).resolve(TODAY).unwrap(),
-            DayRange::new(Some(date(2026, 11, 3)), Some(date(2026, 11, 10)))
+            days(None, Some(date(2026, 11, 10)))
+                .resolve(TODAY)
+                .unwrap()
+                .days(TODAY),
+            (date(2026, 11, 4), date(2026, 11, 10))
         );
+        // Only --since: until today.
         assert_eq!(
-            days(Some(date(2026, 11, 1)), None).resolve(TODAY).unwrap(),
-            DayRange::new(Some(date(2026, 11, 1)), Some(TODAY))
+            days(Some(date(2026, 11, 1)), None)
+                .resolve(TODAY)
+                .unwrap()
+                .days(TODAY),
+            (date(2026, 11, 1), TODAY)
         );
     }
 
@@ -275,7 +269,7 @@ mod tests {
         );
         assert_eq!(
             plan.params,
-            pairs(&[("startdateymd", "2026-11-29"), ("enddateymd", "2026-12-06")])
+            pairs(&[("startdateymd", "2026-11-30"), ("enddateymd", "2026-12-06")])
         );
         let plan = plan_daily(
             Daily::Workouts,
