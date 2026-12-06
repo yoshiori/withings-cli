@@ -113,7 +113,8 @@ impl<'de, A: MapAccess<'de>> MapAccess<'de> for Recording<'_, A> {
 
 /// Writes a model: first the keys in `order` (a known field whose key was
 /// sent is written even if it is now `None`, as `null`), then known fields
-/// that were not sent and are set, then `extra` keys that were not sent.
+/// that were not sent and are set. Every `extra` key was sent (`extra` is only
+/// filled by deserializing), so `order` covers them all.
 pub(crate) fn serialize_ordered<S: Serializer>(
     serializer: S,
     order: &KeyOrder,
@@ -133,11 +134,6 @@ pub(crate) fn serialize_ordered<S: Serializer>(
     for (name, value) in known {
         if !sent(name) && !value.is_null() {
             map.serialize_entry(name, value)?;
-        }
-    }
-    for (key, value) in extra {
-        if !sent(key) {
-            map.serialize_entry(key, value)?;
         }
     }
     map.end()

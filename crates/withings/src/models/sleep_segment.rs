@@ -258,6 +258,20 @@ mod tests {
     }
 
     #[test]
+    fn ties_keep_the_order_they_arrived_in_even_when_there_are_many() {
+        // Small inputs sort stably even with an unstable sort; many do not.
+        let segments: Vec<SleepSegment> = (0..300)
+            .map(|i| segment(json!({"startdate": (i * 7) % 5, "enddate": i, "model_id": 1})))
+            .collect();
+        let kept = dedup_segments(segments);
+        for pair in kept.windows(2) {
+            if pair[0].startdate == pair[1].startdate {
+                assert!(pair[0].enddate < pair[1].enddate, "ties were reordered");
+            }
+        }
+    }
+
+    #[test]
     fn rejects_a_segment_without_times() {
         let err = segments_from_body(json!({"series": [{"state": 1}]})).unwrap_err();
         let Error::Decode { path, .. } = &err else {
