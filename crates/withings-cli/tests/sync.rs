@@ -921,6 +921,104 @@ async fn activity_is_replaced_inside_the_requested_days_only() {
     );
 }
 
+/// Withings answers a very long `getactivity` range with two differing items
+/// per day, so a backfill asks 180 days at a time, oldest first, and merges
+/// the windows into one file in date order.
+#[tokio::test]
+async fn an_activity_backfill_is_fetched_180_days_at_a_time() {
+    let setup = Setup::new().await;
+    let windows = [
+        (
+            "2025-12-06",
+            "2026-06-03",
+            vec![
+                activity_item("2026-06-03", 3),
+                activity_item("2025-12-06", 1),
+            ],
+        ),
+        (
+            "2026-06-04",
+            "2026-11-30",
+            vec![activity_item("2026-06-04", 4)],
+        ),
+        (
+            "2026-12-01",
+            "2026-12-06",
+            vec![activity_item("2026-12-06", 6)],
+        ),
+    ];
+    for (first, last, items) in &windows {
+        Mock::given(method("POST"))
+            .and(path("/v2/measure"))
+            .and(FormIs(ymd_form("getactivity", first, last)))
+            .respond_with(ok(activity_page(items.clone())))
+            .expect(1)
+            .mount(&setup.server)
+            .await;
+    }
+
+    let output = setup.sync(&["--only", "activity", "--since", "2025-12-06"]);
+
+    output.assert_success();
+    assert_eq!(
+        setup.forms("v2/measure", "getactivity").await,
+        windows
+            .map(|(first, last, _)| ymd_form("getactivity", first, last))
+            .to_vec()
+    );
+    assert_eq!(
+        setup.read("activity.jsonl"),
+        [
+            ("2025-12-06", 1),
+            ("2026-06-03", 3),
+            ("2026-06-04", 4),
+            ("2026-12-06", 6)
+        ]
+        .map(|(day, steps)| line(&activity_item(day, steps)))
+        .concat()
+    );
+    assert!(
+        output
+            .stderr
+            .contains("activity: 4 fetched, 4 new, 0 updated, 0 removed, 4 total"),
+        "{output:#?}"
+    );
+}
+
+/// A window that fails leaves the file as it was: nothing of the windows
+/// fetched before it is written, and the later ones are not requested.
+#[tokio::test]
+async fn a_failing_activity_window_leaves_the_file_as_it_was() {
+    let setup = Setup::new().await;
+    let stored = line(&activity_item("2026-12-05", 5));
+    setup.write("activity.jsonl", &stored);
+    setup
+        .mount(
+            "v2/measure",
+            ymd_form("getactivity", "2025-12-06", "2026-06-03"),
+            activity_page(vec![activity_item("2026-01-01", 1)]),
+        )
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/v2/measure"))
+        .and(FormIs(ymd_form("getactivity", "2026-06-04", "2026-11-30")))
+        .respond_with(failed(503, "Invalid params"))
+        .mount(&setup.server)
+        .await;
+
+    let output = setup.sync(&["--only", "activity", "--since", "2025-12-06"]);
+
+    output.assert_failure(1, "1 of 1 parts failed (activity)");
+    assert!(
+        output
+            .stderr
+            .contains("withings: activity: failed on 2026-06-04..2026-11-30: "),
+        "{output:#?}"
+    );
+    assert_eq!(setup.read("activity.jsonl"), stored);
+    assert_eq!(setup.forms("v2/measure", "getactivity").await.len(), 2);
+}
+
 #[tokio::test]
 async fn workouts_merge_by_id_and_keep_stored_lines_byte_for_byte() {
     let setup = Setup::new().await;
@@ -1008,7 +1106,9 @@ async fn a_failing_part_is_left_untouched_while_the_others_complete() {
         "1 of 5 parts failed (activity); their files were left as they were",
     );
     assert!(
-        output.stderr.contains("withings: activity: failed: "),
+        output
+            .stderr
+            .contains("withings: activity: failed on 2026-11-24..2026-12-06: "),
         "{output:#?}"
     );
     assert_eq!(setup.read("activity.jsonl"), stored);

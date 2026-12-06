@@ -272,7 +272,7 @@ async fn sync_part(
             })
             .await
         }
-        Part::Activity => Ok(sync_activity(client, out, start, end, today).await?),
+        Part::Activity => sync_activity(client, out, start, end, today).await,
         Part::Workouts => Ok(sync_workouts(client, out, start, end, today).await?),
         Part::Measurements => Err(CliError::other(
             "internal error: measurements were planned by day; report this",
@@ -380,9 +380,20 @@ async fn sync_activity(
     start: Date,
     end: Date,
     today: Date,
-) -> Result<Summary, CliError> {
-    let fetched = fetch_items(client, Daily::Activity, start, end, today)
-        .await?
+) -> Result<Summary, Failure> {
+    // Every window is fetched before anything is merged, so a failure in
+    // any of them leaves the file as it was.
+    let mut items = Vec::new();
+    for (first, last) in plan::chunks(start, end, plan::ACTIVITY_CHUNK_DAYS) {
+        let window = fetch_items(client, Daily::Activity, first, last, today)
+            .await
+            .map_err(|error| Failure {
+                error,
+                at: Some(format!("on {first}..{last}")),
+            })?;
+        items.extend(window);
+    }
+    let fetched = items
         .iter()
         .map(|item| {
             ActivityLine::from_fetched(item).map_err(|r| invalid_response(Part::Activity, &r))

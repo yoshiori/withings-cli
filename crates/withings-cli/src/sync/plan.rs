@@ -15,6 +15,14 @@ pub const COLLECTION_OVERLAP_DAYS: i64 = 7;
 pub const DEFAULT_DAYS: u32 = 3;
 /// The largest `--days`; a longer backfill is what `--since` is for.
 pub const MAX_DAYS: u32 = 3660;
+/// The longest range of one `getactivity` request. Asked for a very long
+/// range, Withings answers with two differing items per day (and an
+/// `offset` that does not match the page size), none of them what a short
+/// request returns for that day (observed 2026-12-06: the whole history in
+/// one request gave 7,195 items for 3,714 days, while ranges of up to 371
+/// days gave one item per day). 180 days is well inside what worked, and
+/// one page of at most 200 items per window.
+pub const ACTIVITY_CHUNK_DAYS: i64 = 180;
 /// The span suggested in the error that asks for `--since` on a first run.
 const SUGGESTED_FIRST_DAYS: i64 = 30;
 
@@ -216,6 +224,25 @@ fn plan_one(part: Part, stored: Stored, options: Options, today: Date) -> Option
     })
 }
 
+/// Splits `start..=end` into consecutive ranges of at most `max_days` days,
+/// oldest first, together covering every day once. Empty when `start` is
+/// after `end`.
+pub fn chunks(start: Date, end: Date, max_days: i64) -> Vec<(Date, Date)> {
+    let mut chunks = Vec::new();
+    let mut first = start;
+    while first <= end {
+        let last = first
+            .checked_add((max_days - 1).days())
+            .map_or(end, |last| last.min(end));
+        chunks.push((first, last));
+        match last.tomorrow() {
+            Ok(next) => first = next,
+            Err(_) => break,
+        }
+    }
+    chunks
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,6 +277,44 @@ mod tests {
                 assert!(error.to_string().contains(needle), "{error}");
             }
             other => panic!("expected a usage error containing {needle:?}, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn activity_ranges_are_split_into_chunks_oldest_first() {
+        let d = |y, m, day| date(y, m, day);
+        // Shorter than a chunk, and a single day: one request as before.
+        assert_eq!(
+            chunks(d(2026, 11, 29), TODAY, ACTIVITY_CHUNK_DAYS),
+            [(d(2026, 11, 29), TODAY)]
+        );
+        assert_eq!(chunks(TODAY, TODAY, ACTIVITY_CHUNK_DAYS), [(TODAY, TODAY)]);
+        // Exactly one chunk: 180 days, both ends included.
+        let start = d(2026, 6, 10);
+        assert_eq!(start.saturating_add(179.days()), TODAY);
+        assert_eq!(chunks(start, TODAY, ACTIVITY_CHUNK_DAYS), [(start, TODAY)]);
+        // One day more: a second chunk of one day, ending on today.
+        assert_eq!(
+            chunks(d(2026, 6, 9), TODAY, ACTIVITY_CHUNK_DAYS),
+            [(d(2026, 6, 9), d(2026, 12, 5)), (TODAY, TODAY)]
+        );
+        // Consecutive, without gap or overlap.
+        assert_eq!(
+            chunks(d(2026, 1, 1), d(2026, 1, 10), 4),
+            [
+                (d(2026, 1, 1), d(2026, 1, 4)),
+                (d(2026, 1, 5), d(2026, 1, 8)),
+                (d(2026, 1, 9), d(2026, 1, 10)),
+            ]
+        );
+        assert!(chunks(TODAY, d(2026, 12, 5), 4).is_empty());
+        // 4,358 days: 24 full chunks and one of 38 days.
+        let history = chunks(d(2015, 1, 1), TODAY, ACTIVITY_CHUNK_DAYS);
+        assert_eq!(history.len(), 25);
+        assert_eq!(history.first().unwrap().0, d(2015, 1, 1));
+        assert_eq!(history.last().unwrap(), &(d(2026, 10, 30), TODAY));
+        for pair in history.windows(2) {
+            assert_eq!(pair[0].1.tomorrow().unwrap(), pair[1].0);
         }
     }
 
