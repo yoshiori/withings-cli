@@ -23,8 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `activity.jsonl` (`v2/measure getactivity`) and `workouts.jsonl`
     (`v2/measure getworkouts`): items as Withings sent them, keys in the
     order received. The first run starts at `--since`, later runs 7 days
-    before the newest stored date. Workouts merge by `id`; inside the
-    requested days, activity is replaced by the response.
+    before the newest stored date. Activity is fetched 180 days per request
+    (Withings answers longer ranges with two differing items per day).
+    Workouts merge by `id`; inside the requested days, activity is replaced
+    by the response.
   - `--only` selects parts, `--quiet` silences success.
   - As in `ouraring sync`: atomic file replacement, no rewrite of unchanged
     files, an exclusive lock (`.withings-sync.lock`), leftover temporary

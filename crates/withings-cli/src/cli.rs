@@ -248,9 +248,11 @@ What is fetched:
   request per day; --since reaches further back. A day without data writes
   nothing and leaves an existing file alone.
   activity, workouts: the first run from --since, later runs from 7 days
-  before the newest stored date, through today. Inside the requested days,
-  activity is replaced by what Withings returns; workouts merge by id.
-  Stored lines of other days stay as they are.
+  before the newest stored date, through today. activity is fetched 180
+  days per request (Withings answers longer ranges with two differing items
+  per day); workouts in one range. Inside the requested days, activity is
+  replaced by what Withings returns; workouts merge by id. Stored lines of
+  other days stay as they are.
 
 Safety:
   Every file is replaced atomically, and only when its bytes change. A run

@@ -166,7 +166,9 @@ Daily activity (`v2/measure getactivity`), nightly sleep summaries
 devices, following every page. Each item is printed with every key
 Withings sent, in its order. `--fields` sets `data_fields` (see the Withings
 API reference). `--lastupdate` alone (without `--since` and `--until`) sends
-no days.
+no days. `activity` sends the range as given: keep it to a year or less, since
+Withings answers a much longer range with two differing items per day
+(`withings sync` asks 180 days at a time for this reason).
 
 ### `sleep-detail` and `intraday`: Apple Health data
 
@@ -267,6 +269,12 @@ writes them, so `1.10` becomes `1.1`).
   the newest stored `date` through today, because Withings revises recent
   days; a part that was synced without data refetches the 7 days before
   today. `--since` on a later run only moves the start earlier.
+- `activity` is fetched 180 days per request, oldest first, and merged once
+  every window has arrived (a failing window fails the part and writes
+  nothing): asked for a much longer range, Withings answers with two
+  differing items per day, neither of them what a shorter request returns.
+  `workouts` are fetched in one range (they merge by `id`, so nothing can
+  pile up).
 - A first run of `activity` or `workouts` without `--since` fails that part
   (reported, exit status 1) while the other parts sync. When every selected
   part needs `--since`, the whole command is an invalid argument (exit
@@ -325,10 +333,14 @@ WantedBy=timers.target
 
 Run it once by hand with `--since` first, so that `activity` and `workouts`
 have a start, then `systemctl --user enable --now withings-sync.timer`.
-Mind the rate limit: a run makes one request per page of `measurements`,
-`activity` and `workouts`, and one per day of `sleep` and of `intraday` (6
-with the default 3 days). A long backfill with `--since` makes many; if it
-stops at status 601, run it again later: the days it wrote are kept.
+Mind the rate limit: a run makes one request per page of `measurements` and
+`workouts`, one per 180 days (and page) of `activity`, and one per day of
+`sleep` and of `intraday` (6 with the default 3 days). A long backfill with
+`--since` makes many: `--only activity,workouts --since 2015-01-01` is
+about 25 requests for activity plus the pages of workouts, and `sleep` and
+`intraday` take two per day, so backfill those with `--only` in shorter
+spans. If it stops at status 601, run it again later: the sleep and intraday
+days it wrote are kept, and activity and workouts start over.
 
 **Reading the files:** open a file and read it to the end; files are
 replaced, never appended to or edited in place, so what you read is always
