@@ -1,6 +1,11 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (and other contributors) working in this repository.
+
+`withings` is an unofficial, typed async Rust client for the Withings API;
+`withings-cli` is a small command-line tool (binary `withings`) built on it.
+Both are built in the same shape as `ouraring` / `ouraring-cli` in the sibling
+repository oura-rs, which is the model for conventions.
 
 ## Commands
 
@@ -19,34 +24,25 @@ cargo package -p withings -p withings-cli --allow-dirty  # together: the CLI nee
 cargo +1.89 test --workspace --all-features    # MSRV, as CI runs it
 cargo install --path crates/withings-cli   # install ~/.cargo/bin/withings
 cargo run -p withings-cli -- measure --since 2026-11-01 -f table
+cargo package --list -p withings --allow-dirty   # check what ships to crates.io (same for -p withings-cli)
+cargo publish --dry-run -p withings              # the CLI's dry run cannot resolve the unpublished library
 ```
 
-Tests are pure. They never touch the real network or `~/.config/withings`: the library's tests talk to a local `wiremock` server, and the CLI's integration tests run the built binary with every URL pointed at one. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`DayRange`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs`, `data.rs` or `Client`.
+MSRV is 1.89 (checked in CI); develop on stable. There is no `rust-toolchain.toml`.
 
-## Architecture
+## Repository layout
 
-A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the typed async library (see "Library architecture" below). `crates/withings-cli` (package `withings-cli`, binary `withings`) is the command-line tool built on it (see "CLI architecture"), shaped like `ouraring-cli` in oura-rs.
-
-## CLI architecture (`crates/withings-cli/src/`)
-
-`main.rs` only gathers the outside world (arguments, environment snapshot, today and the system time zone, whether stdout is a terminal, the standard streams) into `run::Context` / `run::Io` and maps the result to an exit code. Everything else takes those as arguments, so it is testable without the clock or the real home directory.
-
-- `cli.rs`: clap definitions. The help texts are user documentation (`after_help` sections for configuration, output, days and exit status). `parse_date` accepts exactly `YYYY-MM-DD`. `-f/--format` is global and an `Option`: unset means JSON Lines, except for `raw`, which then prints one document. `auth` is a visible alias of `login`.
-- `run.rs`: dispatches a command: plan first (usage errors before any I/O), then load the configuration and build the client.
-- `plan.rs`: pure planners. `Days::resolve` checks the order of the ends as the library will fill them (`DayRange::days`: `--until` today, `--since` so that the range holds `DEFAULT_SPAN_DAYS` = 7 days, as ouraring), refuses `--since` after `--until` (exit 2) and returns the range with its open ends still open; `measure` keeps open ends open (no days means the whole history). `plan_daily` builds the form of `activity` / `sleep` / `workouts` with the library's `DayRange::ymd_params` (only `lastupdate` when it is given without days), then `data_fields`. `plan_raw` parses `key=value` and trims slashes around the service.
-- `data.rs`: fetch and print. `measure` (typed `Client::measures`, then `to_records`), `sleep_detail` (typed `sleep_segments`, all days, then `dedup_segments` and `to_local_row`), `intraday` (typed, printed day by day) and `list` (`activity`, `sleep`, `workouts` through `Raw::list`, so items print exactly as received and a field the typed models guessed wrong cannot fail the command). `raw` goes through `Raw::call`.
-- `output.rs`: `Printer` writes JSON Lines as items come and flushes at the end of each page or day (`end_batch`); `json` (one pretty array) and `table` are written by `finish`. `table` / `flatten` / `cell` are the old CLI's, unchanged. A closed pipe (`BrokenPipe`) is `Flow::Closed`: output stops quietly with exit 0.
-- `config.rs`: `Env` snapshot, config directory (`$XDG_CONFIG_HOME/withings`, else `~/.config/withings`), the `client.env` parser (a malformed line is an error naming the line number, never its content), credential resolution (environment wins), the permission warning, the secret redacted in `Debug`. Only `load` touches the disk. `WITHINGS_API_BASE_URL`, `WITHINGS_AUTHORIZE_URL`, `WITHINGS_TOKEN_URL`, `WITHINGS_NO_BROWSER` and `WITHINGS_NOW` (pins the clock) exist for the integration tests and are read from the environment only.
-- `connect.rs`: builds `App` (with endpoint overrides) and `Client` (`RefreshingTokenSource` over `FileTokenStore`, refreshing 5 minutes before expiry as the old CLI did).
-- `login.rs`: `login` (loopback listener or `--manual` paste; `parse_redirect` checks `state` and accepts a partial paste, then the code is exchanged at once and the tokens saved; default scopes `user.info,user.metrics,user.activity`; no PKCE, Withings documents none) and `logout` (deletes `tokens.json` and its `.lock`; Withings' revoke needs a signed request the library does not make).
-- `callback.rs`: the redirect listener, ported from ouraring: binds `127.0.0.1` before the URL is shown, a hand-written request-line parser (bounded to 8 KiB, 10 s per connection), 404 for other paths, 405 / 431, overall timeout.
-- `error.rs`: `CliError`: `Usage` and the library's `InvalidArgument` exit 2, everything else 1; `ReauthRequired` / `Unauthorized` point to `withings login`, `RateLimited` explains the 10-minute polling limit and `--lastupdate`, `OAuth` suggests `withings login --manual` if it persists.
-
-Output contract: data only on stdout, everything else on stderr as `withings: <what happened>; <what to do>`. Never print tokens, the client secret or the authorization code; the integration tests assert this on every run.
-
-**Compatibility.** A `withings-pull` timer reads `measure --all --category all -f jsonl`, `sleep-detail --since D --until D -f jsonl` and `intraday --since D --until D -f jsonl` into files other tools consume, so their bytes must not change. `tests/golden/` holds the old (pre-library) CLI's output for fake bodies, generated by the old code (see its README; never regenerate them from the new code), and `tests/golden.rs` serves each body for exactly the form the old CLI sent and compares stdout in every format. This depends on serde_json's `preserve_order` in the CLI's `Cargo.toml`. An old `tokens.json` (Unix `expires_at`) is read by the library and rewritten at the next refresh.
-
-`tests/cli.rs` runs the built binary (`CARGO_BIN_EXE_withings`) with a cleared environment, `XDG_CONFIG_HOME` / `HOME` in a tempdir, `TZ=Asia/Tokyo`, `WITHINGS_NOW` pinned and every URL pointed at wiremock; `tests/common` bounds every run with a timeout, matches request forms exactly (`FormIs`), and checks every run's output for secrets.
+- `Cargo.toml`: workspace root (edition 2024, MSRV 1.89); shared package metadata and lints
+- `crates/withings/`: the library crate
+- `crates/withings-cli/`: the CLI crate (package `withings-cli`, binary `withings`)
+- `spec/openapi.yaml`: Withings' OpenAPI document, the source of truth for
+  services, parameters and fields (see `spec/README.md`). It is Withings'
+  material, so it is not in either package; the library's spec checks skip
+  themselves in a packaged copy (see "Fixtures and spec conformance").
+- `.github/workflows/ci.yml`: fmt, clippy (also the library without TLS),
+  test (stable and MSRV, also the library without TLS), doc, package
+- `LICENSE-MIT`, `LICENSE-APACHE`: symlinked into each crate so they ship in the package
+- `CHANGELOG.md`: Keep a Changelog; add entries under `[Unreleased]`
 
 ## Library architecture (`crates/withings/src/`)
 
@@ -55,7 +51,7 @@ Ported from `ouraring` (oura-rs): same module split, same conventions, adapted t
 - `client.rs`: `Client` (an `Arc<Inner>`, cheap to clone) and `ClientBuilder` (access token or `TokenSource`, base URL, user agent, 30 s timeout). `build` returns `Error::InvalidConfig` for a missing token source, a bad base URL or user agent.
 - `http.rs`: the request pipeline (`Client::call_json`, crate-private) and the envelope decoding shared with `oauth::App` (`post_envelope`, `decode_envelope`, `decode`, `decode_value`).
 - `auth.rs`: `AccessToken`, `RefreshToken`, `ClientSecret` (redacted `Debug`, no `Display`), `TokenSource` (also for `Arc<T>`, forwarding both methods), `StaticToken`, and the private `DynTokenSource` that type-erases a source so `Client` is not generic.
-- `error.rs`: `Error`, `ReauthReason`, `Result`. `decode_reason.rs`: `DecodeReason` / `JsonKind` (ported unchanged).
+- `error.rs`: `Error`, `ReauthReason`, `Result`. `decode_reason.rs`: `DecodeReason` / `JsonKind` (ported from ouraring; the struct variants are `#[non_exhaustive]`, pinned by compile-fail doctests).
 - `pages.rs`: `Pages<T>` / `Page<T>`, the lazy pager over `more` (bool or 0/1) and `offset`. `MAX_PAGES` (100) pages, a repeated offset, or `more` without an offset end paging with `Error::InvalidResponse`; the pager is finished afterwards. Paging tests wrap calls in `within_test_timeout` so a looping pager fails instead of hanging.
 - `raw.rs`: `Raw::call(service, action, params)` → the envelope's `body` as `Value`, and `Raw::list(.., list_key)` → `Pages<Value>`. `validate_service` allows only `[v2/]name` with `name` in `[A-Za-z0-9_]+` (no `..`, no leading slash, no query); `action` and, for `list`, `offset` may not be passed as parameters.
 - `range.rs`: `DayRange` (inclusive civil days, either end open), `DayWindow`, `DEFAULT_SPAN_DAYS`, `SLEEP_DAY_START`, the crate-private `timestamp_params` / `ymd_params`, and `DayRange::ymd_params`, the public twin of the latter (the CLI sends it through `Raw`). The two date conventions:
@@ -90,12 +86,12 @@ Ported from `ouraring` (oura-rs): same module split, same conventions, adapted t
 
 `tests/fixtures/` holds response bodies, all hand-written with fake values from the spec's examples and the CLI's old test shapes; its `README.md` says where each came from. Never record from a real account. `tests/fixtures.rs` parses each item and checks that writing it back gives the fixture text exactly.
 
-`spec_conformance.rs` checks, as far as the Withings spec allows: each implemented operation's URL, `action`, every parameter sent and the list key; each model's fields are properties of its schema, and an instance synthesized from the schema parses, puts exactly the unmodelled properties in `extra`, and writes back unchanged; the `meastype` and sleep `state` tables equal the known codes plus `KEPT_UNKNOWN`. The spec has no `required` lists and describes some responses only in prose, so nothing stricter is checked.
+`spec_conformance.rs` checks, as far as the Withings spec allows: each implemented operation's URL, `action`, every parameter sent and the list key; each model's fields are properties of its schema, and an instance synthesized from the schema parses, puts exactly the unmodelled properties in `extra`, and writes back unchanged; the `meastype` and sleep `state` tables equal the known codes plus `KEPT_UNKNOWN`. The spec has no `required` lists and describes some responses only in prose, so nothing stricter is checked. The spec lives outside the crate and is not packaged (it is Withings' document): in a packaged copy (`Cargo.toml.orig` present, spec absent) `load_spec` returns `None` and each check returns early; in the repository a missing spec fails.
 
 ### OAuth2 (`oauth/`)
 
 - `app.rs`: `App` (client ID, `ClientSecret`, redirect URI; endpoints overridable with `with_endpoints`, which returns `Result`) runs authorize / exchange / refresh. Token requests are form posts of `action=requesttoken` to `v2/oauth2` with the secret in the form; the answer is the envelope. Status 601 is `Error::RateLimited`, any other non-zero status `Error::OAuth { status, message }`. `REFRESH_TOKEN_REJECTED` lists the statuses that mean "log in again".
-- `state.rs`: the random `state` (`getrandom`, 256 bits, base64url), constant-time compare, `AuthorizationRequest`. `redirect.rs`: `parse_redirect`: checks `state`, turns an `error` parameter into `Error::AuthorizationFailed`, and accepts a full URL, `/path?query`, `?query`, the bare query, and a paste that lost `code=` (`<code>&state=...`, which a real login needed).
+- `state.rs`: the random `state` (`getrandom`, 256 bits, base64url), constant-time compare, `AuthorizationRequest`. `redirect.rs`: `parse_redirect`: checks `state` first (error redirects included, RFC 6749 §10.12; a forged `?error=` is `StateMismatch`), then turns an `error` parameter into `Error::AuthorizationFailed`, and accepts a full URL, `/path?query`, `?query`, the bare query, and a paste that lost `code=` (`<code>&state=...`, which a real login needed).
 - `scope.rs`: `Scope` (`user.info`, `user.metrics`, `user.activity`, `user.sleepevents`, `Unknown`), sent comma-separated.
 - `token_set.rs`: `TokenSet` (userid, access and refresh token, `expires_at`, scope) and its stored JSON shape, pinned by a golden test (flat; only ever add optional fields). Reading also accepts the CLI's current `tokens.json` (`expires_at` in Unix seconds, `userid` a string or number); the next save writes the new shape.
 - `store.rs`: `TokenStore` (`load`, `save`, `lock` returning a `StoreLock`; default no-op lock; also for `Arc<S>`, forwarding `lock` too), `MemoryTokenStore`. `file_store.rs`: `FileTokenStore` (temp file + fsync + rename, 0600 / 0700, `File::lock` on `<path>.lock` in `spawn_blocking`).
@@ -134,12 +130,114 @@ What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; s
 - All variants are `#[non_exhaustive]`. The only public constructors are `token_source` / `token_store`, for trait implementors.
 - Every fallible public function has `# Errors` (clippy `missing_errors_doc`); link to `Error#errors-of-a-request` instead of repeating the list.
 
-### Library conventions
+### Stability policy (a promise to users; see "Stability" in `lib.rs` and the crate README)
 
-- TDD; tests are pure or use `wiremock` on localhost. No real network, no real clock in logic (inject it, as `RefreshingTokenSource::with_clock` does), no `~/.config`. Fake tokens and secrets only.
-- `reqwest` / `tokio` types must not appear in the public API.
-- Never print or log tokens or client secrets; types holding them redact them in `Debug`.
-- `spec/openapi.yaml` is the source of truth; never edit it by hand.
+- Full semver for the crate's own API: `Client`, `ClientBuilder`, the request
+  builders, `Pages`, `PerDay`, `Raw`, `DayRange`, `Error` and the types it
+  carries, `TokenSource`, `OffsetDateTime`, `oauth`. `Display` texts are not API.
+- The one exception: the response models (`models`) are corrected in a minor
+  release, even when a field's type changes, when Withings' API changes or real
+  data shows a model disagrees with it. List such changes in the CHANGELOG
+  under a `### Model corrections` heading, never under another one. New fields
+  and variants are additive (`#[non_exhaustive]`, `Unknown`).
+- Keep the "What has been checked" sections (`lib.rs`, crate README) true:
+  `Activity`, `SleepSummary` and `Workout` are unverified against real
+  responses until a real-data run says otherwise.
+- After the first crates.io release, add a CI job running
+  `cargo semver-checks -p withings` against the newest published version, as
+  oura-rs does. It cannot run before there is a published baseline.
+
+## CLI architecture (`crates/withings-cli/src/`)
+
+`main.rs` only gathers the outside world (arguments, environment snapshot, today and the system time zone, whether stdout is a terminal, the standard streams) into `run::Context` / `run::Io` and maps the result to an exit code. Everything else takes those as arguments, so it is testable without the clock or the real home directory.
+
+- `cli.rs`: clap definitions. The help texts are user documentation (`after_help` sections for configuration, output, days and exit status). `parse_date` accepts exactly `YYYY-MM-DD`. `-f/--format` is global and an `Option`: unset means JSON Lines, except for `raw`, which then prints one document. `auth` is a visible alias of `login`.
+- `run.rs`: dispatches a command: plan first (usage errors before any I/O), then load the configuration and build the client.
+- `plan.rs`: pure planners. `Days::resolve` checks the order of the ends as the library will fill them (`DayRange::days`: `--until` today, `--since` so that the range holds `DEFAULT_SPAN_DAYS` = 7 days, as ouraring), refuses `--since` after `--until` (exit 2) and returns the range with its open ends still open; `measure` keeps open ends open (no days means the whole history). `plan_daily` builds the form of `activity` / `sleep` / `workouts` with the library's `DayRange::ymd_params` (only `lastupdate` when it is given without days), then `data_fields`. `plan_raw` parses `key=value` and trims slashes around the service.
+- `data.rs`: fetch and print. `measure` (typed `Client::measures`, then `to_records`), `sleep_detail` (typed `sleep_segments`, all days, then `dedup_segments` and `to_local_row`), `intraday` (typed, printed day by day) and `list` (`activity`, `sleep`, `workouts` through `Raw::list`, so items print exactly as received and a field the typed models guessed wrong cannot fail the command). `raw` goes through `Raw::call`.
+- `output.rs`: `Printer` writes JSON Lines as items come and flushes at the end of each page or day (`end_batch`); `json` (one pretty array) and `table` are written by `finish`. `table` / `flatten` / `cell` are the old CLI's, unchanged. A closed pipe (`BrokenPipe`) is `Flow::Closed`: output stops quietly with exit 0.
+- `config.rs`: `Env` snapshot, config directory (`$XDG_CONFIG_HOME/withings`, else `~/.config/withings`), the `client.env` parser (a malformed line is an error naming the line number, never its content), credential resolution (environment wins), the permission warning, the secret redacted in `Debug`. Only `load` touches the disk. `WITHINGS_API_BASE_URL`, `WITHINGS_AUTHORIZE_URL`, `WITHINGS_TOKEN_URL`, `WITHINGS_NO_BROWSER` and `WITHINGS_NOW` (pins the clock) exist for the integration tests and are read from the environment only.
+- `connect.rs`: builds `App` (with endpoint overrides) and `Client` (`RefreshingTokenSource` over `FileTokenStore`, refreshing 5 minutes before expiry as the old CLI did).
+- `login.rs`: `login` (loopback listener or `--manual` paste; `parse_redirect` checks `state` and accepts a partial paste, then the code is exchanged at once and the tokens saved; default scopes `user.info,user.metrics,user.activity`; no PKCE, Withings documents none) and `logout` (deletes `tokens.json` and its `.lock`; Withings' revoke needs a signed request the library does not make).
+- `callback.rs`: the redirect listener, ported from ouraring: binds `127.0.0.1` before the URL is shown, a hand-written request-line parser (bounded to 8 KiB, 10 s per connection), 404 for other paths, 405 / 431, overall timeout.
+- `error.rs`: `CliError`: `Usage` and the library's `InvalidArgument` exit 2, everything else 1; `ReauthRequired` / `Unauthorized` point to `withings login`, `RateLimited` explains the 10-minute polling limit and `--lastupdate`, `OAuth` suggests `withings login --manual` if it persists.
+
+Output contract: data only on stdout, everything else on stderr as `withings: <what happened>; <what to do>`. Never print tokens, the client secret or the authorization code; the integration tests assert this on every run.
+
+**Compatibility.** A `withings-pull` timer reads `measure --all --category all -f jsonl`, `sleep-detail --since D --until D -f jsonl` and `intraday --since D --until D -f jsonl` into files other tools consume, so their bytes must not change. `tests/golden/` holds the old (pre-library) CLI's output for fake bodies, generated by the old code (see its README; never regenerate them from the new code), and `tests/golden.rs` serves each body for exactly the form the old CLI sent and compares stdout in every format. This depends on serde_json's `preserve_order` in the CLI's `Cargo.toml`. An old `tokens.json` (Unix `expires_at`) is read by the library and rewritten at the next refresh.
+
+`tests/cli.rs` runs the built binary (`CARGO_BIN_EXE_withings`) with a cleared environment, `XDG_CONFIG_HOME` / `HOME` in a tempdir, `TZ=Asia/Tokyo`, `WITHINGS_NOW` pinned and every URL pointed at wiremock; `tests/common` bounds every run with a timeout, matches request forms exactly (`FormIs`), and checks every run's output for secrets.
+
+## CLI conventions shared with ouraring-cli
+
+`withings-cli` (binary `withings`, this repository) and `ouraring-cli` (binary
+`ouraring`, oura-rs) follow one contract, so that scripts, timers and agents can
+treat them alike. The same text is kept in both repositories' CLAUDE.md; change
+it in both. `<bin>` is `withings` or `ouraring`, `<BIN>` is `WITHINGS` or
+`OURARING`.
+
+- **Commands.** `login` and `logout` manage the login; `raw` calls any API path
+  or action with `key=value` parameters and prints the response as one JSON
+  document (pretty when stdout is a terminal, compact otherwise).
+- **Days.** `--since` and `--until` take a day written exactly `YYYY-MM-DD`
+  (anything else is a usage error) in the local time zone, both included.
+  Where a command needs a range, `--until` defaults to today and `--since` to 6
+  days before `--until`: the default is the last 7 days, today included.
+  `--since` after `--until` is a usage error.
+- **Output.** Data, and only data, goes to stdout; listings default to JSON
+  Lines (one compact JSON object per line, flushed per page or batch).
+  Prompts, progress, warnings and errors go to stderr as
+  `<bin>: <what happened>; <what to do>`.
+- **Exit status.** 0 on success, 1 on any failure, 2 on invalid arguments
+  (clap's own errors and the CLI's usage errors alike), decided before any
+  request is sent where possible.
+- **Closed pipe.** A closed stdout (`<bin> ... | head`) ends output quietly
+  with exit status 0.
+- **Configuration.** `client.env` (`KEY=value` lines, `#` comments, optional
+  quotes; a malformed line is an error naming its line number, never its
+  content) and `tokens.json` live in `$XDG_CONFIG_HOME/<bin>` (a relative
+  `XDG_CONFIG_HOME` is ignored), else `~/.config/<bin>`. Environment variables
+  of the same names win over the file. A `client.env` that other users can
+  read or write gets a warning. `tokens.json` is mode 0600, written
+  atomically, with a `tokens.json.lock` so processes refresh one at a time;
+  new tokens are saved before they are used. `logout` deletes both files.
+- **Login.** The default redirect URI is `http://localhost:8765/callback`.
+  `login` binds `127.0.0.1` before it shows the URL (a busy port fails at
+  once), opens a browser unless `<BIN>_NO_BROWSER` is set, and takes `--port`,
+  `--timeout` (default 300 seconds) and `--scopes` (comma-separated; an
+  unknown name is requested as is, with a warning). `login --manual` reads
+  the redirect from stdin instead. The redirect's `state` is checked before
+  its `error` and `code`, so a forged error redirect is a state mismatch
+  (RFC 6749 §10.12).
+- **Testing overrides.** `<BIN>_API_BASE_URL`, `<BIN>_AUTHORIZE_URL`,
+  `<BIN>_TOKEN_URL` (and any other endpoint URL), `<BIN>_NO_BROWSER` and
+  `<BIN>_NOW` (an RFC 3339 instant) exist for the integration tests. They are
+  read from the environment only, never from `client.env`.
+- **Secrets.** Tokens, the client secret, authorization codes (and PKCE
+  verifiers) are never printed; the integration tests check every run's
+  output for them.
+- **Tests.** Integration tests run the built binary (`CARGO_BIN_EXE_<bin>`)
+  with a cleared environment, `HOME` / `XDG_CONFIG_HOME` in a temporary
+  directory, the clock pinned with `<BIN>_NOW` where the run depends on it,
+  every URL pointed at a `wiremock` server, and a timeout on every run. They
+  never reach the real API.
+
+Deliberate differences, each because of the API behind the tool:
+
+- `withings` keeps `-f jsonl|json|table` (default `jsonl`; `ouraring` prints
+  JSON Lines only and has no table) and named data commands (`measure`,
+  `activity`, `sleep`, `workouts`, `sleep-detail`, `intraday`) instead of
+  `list <endpoint>`, because every Withings service takes different parameters.
+  `measure` has no default range (no days means the whole history).
+- `withings` has no `sync`; `ouraring sync` keeps a local copy.
+- `withings` has no PKCE and no revoke: Withings documents no PKCE, and its
+  revoke call needs a signed request. `withings logout` only deletes the local
+  files; `ouraring logout` revokes at Oura first.
+- `withings login` has the visible alias `auth` (the command's earlier name).
+  `withings login --manual` also accepts a partial paste that lost the start
+  of the address (`<code>&state=...`), which a real Withings login needed.
+- `withings` needs `--manual` in practice: Withings refuses `localhost`
+  callback URLs, so the redirect URI is a public HTTPS page.
 
 ## Withings API behavior that shapes the code
 
@@ -147,3 +245,28 @@ What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; s
 - Access tokens last 3 hours. The refresh token is **rotated on every refresh**, so the new token must be saved (`RefreshingTokenSource` saves it before using it).
 - Rate limit is about one request per user every 10 minutes for polling (status 601). Use `--lastupdate` for incremental fetches.
 - Data synced in from Apple Health (HealthKit) does **not** show up in the daily aggregate endpoints (`v2/sleep getsummary`, `v2/measure getactivity`). These return empty for it. The data is available from `v2/sleep get` (per-segment sleep) and `v2/measure getintradayactivity`. Request long `v2/sleep get` ranges one day at a time, because long ranges come back truncated.
+
+## Conventions
+
+- Code, comments, commit messages and PR text are in English. Comment only where
+  the "why" is not obvious.
+- TDD for anything with logic. Tests are pure: they never touch the real
+  network or `~/.config/withings`: the library's tests talk to a local
+  `wiremock` server, and the CLI's integration tests run the built binary with
+  every URL pointed at one. Put logic in pure functions (they take
+  `&str` / `Value` / `DayRange`, and a `today` or `now` argument instead of
+  reading the clock; inject a clock as `RefreshingTokenSource::with_clock`
+  does) and keep the I/O in `main.rs`, `data.rs` or `Client`.
+  Fake tokens, secrets and health data only; never record from a real account.
+- Zero warnings: `cargo fmt --all --check`, both `cargo clippy` lines above and
+  `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features`
+  must pass.
+- Never print or log tokens or client secrets; types holding them redact them
+  in `Debug`. No error carries response data (see "Errors").
+- `reqwest` / `tokio` types must not appear in the library's public API.
+- Public response types and enums (and enums' struct variants) are
+  `#[non_exhaustive]`. Unknown codes and unknown fields must not break parsing.
+- `spec/openapi.yaml` is the source of truth; never edit it by hand.
+- The CLI's golden files (`crates/withings-cli/tests/golden/`) are never
+  regenerated or edited: a golden test that fails means the code is wrong.
+- One branch and one PR per change. Commit messages explain why.
