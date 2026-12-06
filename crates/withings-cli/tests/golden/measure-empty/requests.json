@@ -1,0 +1,19 @@
+[
+  {
+    "service": "measure",
+    "form": [
+      [
+        "action",
+        "getmeas"
+      ],
+      [
+        "meastypes",
+        "1"
+      ],
+      [
+        "category",
+        "1"
+      ]
+    ]
+  }
+]

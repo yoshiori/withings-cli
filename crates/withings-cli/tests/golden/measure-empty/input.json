@@ -1,0 +1,6 @@
+{
+  "args": ["measure"],
+  "bodies": [
+    {"updatetime": 1794960000, "timezone": "Asia/Tokyo", "measuregrps": []}
+  ]
+}

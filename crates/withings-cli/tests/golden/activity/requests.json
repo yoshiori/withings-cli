@@ -1,0 +1,48 @@
+[
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getactivity"
+      ],
+      [
+        "startdateymd",
+        "2026-11-10"
+      ],
+      [
+        "enddateymd",
+        "2026-11-16"
+      ],
+      [
+        "data_fields",
+        "steps,distance,calories"
+      ]
+    ]
+  },
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getactivity"
+      ],
+      [
+        "startdateymd",
+        "2026-11-10"
+      ],
+      [
+        "enddateymd",
+        "2026-11-16"
+      ],
+      [
+        "data_fields",
+        "steps,distance,calories"
+      ],
+      [
+        "offset",
+        "2"
+      ]
+    ]
+  }
+]

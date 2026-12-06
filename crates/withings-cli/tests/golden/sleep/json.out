@@ -1,0 +1,48 @@
+[
+  {
+    "id": 90001,
+    "timezone": "Asia/Tokyo",
+    "model": 32,
+    "model_id": 63,
+    "hash_deviceid": "fake0device0id",
+    "startdate": 1794842000,
+    "enddate": 1794869000,
+    "date": "2026-11-17",
+    "data": {
+      "total_sleep_time": 23400,
+      "sleep_efficiency": 0.9,
+      "hr_average": 58,
+      "hr_min": 49,
+      "night_events": {
+        "1": [
+          0
+        ],
+        "4": [
+          4860,
+          11640
+        ]
+      },
+      "sleep_score": 80,
+      "lightsleepduration": 12000,
+      "deepsleepduration": 5400.0
+    },
+    "created": 1794870000,
+    "completed": true,
+    "modified": 1794870000
+  },
+  {
+    "id": 90002,
+    "timezone": "Asia/Tokyo",
+    "model": 32,
+    "model_id": 63,
+    "startdate": 1794930000,
+    "enddate": 1794955000,
+    "date": "2026-11-18",
+    "data": {
+      "total_sleep_time": 21000,
+      "sleep_score": 74
+    },
+    "created": 1794956000,
+    "modified": 1794956000
+  }
+]

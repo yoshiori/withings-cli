@@ -1,0 +1,15 @@
+{
+  "args": ["measure", "--types", "weight,fat_ratio,76", "--since", "2026-11-01", "--until", "2026-11-18", "--lastupdate", "1794000000"],
+  "bodies": [
+    {
+      "updatetime": 1794960000,
+      "timezone": "Asia/Tokyo",
+      "measuregrps": [
+        {"grpid": 5001, "date": 1794870000, "category": 1,
+         "measures": [{"value": 68450, "type": 1, "unit": -3}, {"value": 185, "type": 6, "unit": -1}, {"value": 5300, "type": 76, "unit": -2}]}
+      ],
+      "more": 0,
+      "offset": 0
+    }
+  ]
+}

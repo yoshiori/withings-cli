@@ -1,0 +1,11 @@
+{"start":"2026-11-17T00:13:20+09:00","end":"2026-11-17T00:26:00+09:00","state":"state_9","model":"Sleep Analyzer","model_id":63}
+{"start":"2026-11-17T00:25:00+09:00","end":"2026-11-17T00:26:00+09:00","state":null,"model":"Sleep Analyzer"}
+{"start":"2026-11-17T00:26:00+09:00","end":"2026-11-17T00:40:00+09:00","state":"light","model":"HealthKit step Apple Watch tracker","hr":{"1794842800":58,"1794843100":56},"model_id":1058,"hash_deviceid":null}
+{"start":"2026-11-17T00:26:00+09:00","end":"2026-11-17T00:50:00+09:00","state":"light","model":"HealthKit other step tracker","model_id":1059,"hash_deviceid":null}
+{"start":"2026-11-17T00:40:00+09:00","end":"2026-11-17T01:20:00+09:00","state":"deep","model":"HealthKit step Apple Watch tracker","hr":{"1794844000":52},"rr":{"1794844000":13},"model_id":1058,"hash_deviceid":null}
+{"start":"2026-11-17T01:20:00+09:00","end":"2026-11-17T01:45:00+09:00","state":"rem","model":"HealthKit step Apple Watch tracker","model_id":1058,"hash_deviceid":null,"sdnn_1":{"1794846600":42.5},"snoring":{"1794846600":0}}
+{"start":"2026-11-17T01:45:00+09:00","end":"2026-11-17T01:50:00+09:00","state":"awake","model":"HealthKit step Apple Watch tracker","model_id":1058,"hash_deviceid":null}
+{"start":"2026-11-17T11:53:20+09:00","end":"2026-11-17T12:10:00+09:00","state":"light","model":"HealthKit step Apple Watch tracker","model_id":1058,"hash_deviceid":null}
+{"start":"2026-11-18T00:20:00+09:00","end":"2026-11-18T00:36:16+09:00","state":"light","model":"HealthKit step Apple Watch tracker","model_id":1058,"hash_deviceid":null}
+{"start":"2026-11-18T00:20:00+09:00","end":"2026-11-18T01:00:00+09:00","state":"deep","model":"HealthKit other step tracker","model_id":1059,"hash_deviceid":null}
+{"start":"2026-11-18T00:36:16+09:00","end":"2026-11-18T00:52:19+09:00","state":"deep","model":"HealthKit step Apple Watch tracker","hr":{"1794930010":61},"model_id":1058,"hash_deviceid":null}

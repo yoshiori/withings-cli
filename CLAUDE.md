@@ -6,39 +6,47 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ```sh
 cargo build --workspace              # debug build (binary: target/debug/withings)
-cargo test --workspace --all-features   # unit tests (#[cfg(test)] modules) and the library's tests/ (wiremock)
+cargo test --workspace --all-features   # unit tests (#[cfg(test)] modules) and both crates' tests/ (wiremock)
 cargo test measure::tests::          # one module's tests
 cargo test scaled                    # tests whose name contains "scaled"
+cargo test -p withings-cli --test golden  # the CLI against the old CLI's golden output
 cargo fmt --all                      # CI runs `cargo fmt --all --check`
 cargo clippy --workspace --all-targets --all-features -- -D warnings   # keep at zero warnings
 cargo clippy -p withings --no-default-features --all-targets -- -D warnings  # library without TLS
 cargo test -p withings --no-default-features   # includes tests/no_tls.rs
 RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --all-features
-cargo package -p withings -p withings-cli --allow-dirty  # together: the CLI will need the unpublished lib
+cargo package -p withings -p withings-cli --allow-dirty  # together: the CLI needs the unpublished lib
 cargo +1.89 test --workspace --all-features    # MSRV, as CI runs it
 cargo install --path crates/withings-cli   # install ~/.cargo/bin/withings
 cargo run -p withings-cli -- measure --since 2026-11-01 -f table
 ```
 
-Tests are pure. They never touch the real network or `~/.config/withings`: the CLI's tests can't call `api::Client`, and the library's tests talk to a local `wiremock` server. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`Range`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs` or `Client`.
+Tests are pure. They never touch the real network or `~/.config/withings`: the library's tests talk to a local `wiremock` server, and the CLI's integration tests run the built binary with every URL pointed at one. To make code testable, put the logic in a pure function (it takes `&str`/`Value`/`DayRange`, and a `today` or `now` argument instead of reading the clock) and keep the I/O in `main.rs`, `data.rs` or `Client`.
 
 ## Architecture
 
-A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the async library the CLI will be rebuilt on (see "Library architecture" below); it has the core and typed endpoints for everything the CLI fetches, but the CLI does not use it yet. `crates/withings-cli` (package `withings-cli`, binary `withings`) is the whole working tool, built on blocking `reqwest` with rustls, `clap` derive and `anyhow`. Its modules in `crates/withings-cli/src/` each have one job:
+A Cargo workspace (edition 2024, MSRV 1.89, lints set in the root `Cargo.toml`). `crates/withings` is the typed async library (see "Library architecture" below). `crates/withings-cli` (package `withings-cli`, binary `withings`) is the command-line tool built on it (see "CLI architecture"), shaped like `ouraring-cli` in oura-rs.
 
-- `main.rs`: the CLI definition and the I/O around it: the OAuth flow (`auth`, plus the localhost listener in `catch_redirect`) and `fresh_tokens`, which refreshes the tokens and writes them back. Every data subcommand reduces to `Vec<Value>`, and `output::render` prints it.
-- `api.rs`: HTTP. Every Withings response is an envelope `{"status": N, "body": ...}`. A non-zero `status` is an error even when the HTTP status is 200 (`body_of`). `call_all` follows pages through `more`/`offset` and stops after `MAX_PAGES`.
-- `params.rs`: turns `--since/--until/--lastupdate` into request parameters. There are **two date conventions**:
-  - The v1 `measure` service takes Unix `startdate`/`enddate`, built in local time. `--until` is inclusive (the end of that day).
-  - The v2 services (`v2/measure`, `v2/sleep`) take `startdateymd`/`enddateymd` and fail (501/503) unless both are present. `ymd_params` therefore fills a missing end with today and a missing start with `DEFAULT_SPAN_DAYS`.
-- `measure.rs`: `getmeas` groups become flat records like `{date, grpid, category, <type_name>: value}`. Values arrive as `value × 10^unit` and are rescaled with rounding (`scaled`). `TYPES` maps meastype ids to names, taken from the official OpenAPI spec (`developer.withings.com/openapi.yaml`). The `llms.md` table is incomplete, so don't use it. Unknown ids become `type_<id>`.
-- `oauth.rs`: the authorize URL, parsing the code out of a pasted redirect, and the token lifetime math. Pasting only part of the redirect URL is accepted on purpose.
-- `config.rs`: reads credentials from env vars, falling back to `~/.config/withings/client.env` (XDG-aware). Writes `tokens.json` with mode 600.
-- `output.rs`: `json` / `jsonl` / `table`. The table flattens nested objects into dotted columns.
+## CLI architecture (`crates/withings-cli/src/`)
 
-`sleep-detail` and `intraday` don't page. They call once per day (`params::day_windows`, then `per_day` in `main.rs`) because long `v2/sleep get` ranges come back truncated. `sleep_detail::segments` drops segments that come back twice, and `intraday::rows` turns the `series` object keyed by Unix time into rows.
+`main.rs` only gathers the outside world (arguments, environment snapshot, today and the system time zone, whether stdout is a terminal, the standard streams) into `run::Context` / `run::Io` and maps the result to an exit code. Everything else takes those as arguments, so it is testable without the clock or the real home directory.
 
-In the CLI, adding a paged v2 endpoint usually means one more `Command` variant that calls `series(service, action, list_key, args)`. `list_key` is the array in `body` to collect: `activities` for getactivity, `series` for the others.
+- `cli.rs`: clap definitions. The help texts are user documentation (`after_help` sections for configuration, output, days and exit status). `parse_date` accepts exactly `YYYY-MM-DD`. `-f/--format` is global and an `Option`: unset means JSON Lines, except for `raw`, which then prints one document. `auth` is a visible alias of `login`.
+- `run.rs`: dispatches a command: plan first (usage errors before any I/O), then load the configuration and build the client.
+- `plan.rs`: pure planners. `Days::resolve` fills the ends (`--until` today, `--since` `DEFAULT_SPAN_DAYS` = 7 days before `--until`, as ouraring) and refuses `--since` after `--until` (exit 2); `measure` keeps open ends open (no days means the whole history). `plan_daily` builds the form of `activity` / `sleep` / `workouts` with the library's `DayRange::ymd_params` (only `lastupdate` when it is given without days), then `data_fields`. `plan_raw` parses `key=value` and trims slashes around the service.
+- `data.rs`: fetch and print. `measure` (typed `Client::measures`, then `to_records`), `sleep_detail` (typed `sleep_segments`, all days, then `dedup_segments` and `to_local_row`), `intraday` (typed, printed day by day) and `list` (`activity`, `sleep`, `workouts` through `Raw::list`, so items print exactly as received and a field the typed models guessed wrong cannot fail the command). `raw` goes through `Raw::call`.
+- `output.rs`: `Printer` writes JSON Lines as items come and flushes at the end of each page or day (`end_batch`); `json` (one pretty array) and `table` are written by `finish`. `table` / `flatten` / `cell` are the old CLI's, unchanged. A closed pipe (`BrokenPipe`) is `Flow::Closed`: output stops quietly with exit 0.
+- `config.rs`: `Env` snapshot, config directory (`$XDG_CONFIG_HOME/withings`, else `~/.config/withings`), the `client.env` parser (a malformed line is an error naming the line number, never its content), credential resolution (environment wins), the permission warning, the secret redacted in `Debug`. Only `load` touches the disk. `WITHINGS_API_BASE_URL`, `WITHINGS_AUTHORIZE_URL`, `WITHINGS_TOKEN_URL`, `WITHINGS_NO_BROWSER` and `WITHINGS_NOW` (pins the clock) exist for the integration tests and are read from the environment only.
+- `connect.rs`: builds `App` (with endpoint overrides) and `Client` (`RefreshingTokenSource` over `FileTokenStore`, refreshing 5 minutes before expiry as the old CLI did).
+- `login.rs`: `login` (loopback listener or `--manual` paste; `parse_redirect` checks `state` and accepts a partial paste, then the code is exchanged at once and the tokens saved; default scopes `user.info,user.metrics,user.activity`; no PKCE, Withings documents none) and `logout` (deletes `tokens.json` and its `.lock`; Withings' revoke needs a signed request the library does not make).
+- `callback.rs`: the redirect listener, ported from ouraring: binds `127.0.0.1` before the URL is shown, a hand-written request-line parser (bounded to 8 KiB, 10 s per connection), 404 for other paths, 405 / 431, overall timeout.
+- `error.rs`: `CliError`: `Usage` and the library's `InvalidArgument` exit 2, everything else 1; `ReauthRequired` / `Unauthorized` point to `withings login`, `RateLimited` explains the 10-minute polling limit and `--lastupdate`, `OAuth` suggests `withings login --manual` if it persists.
+
+Output contract: data only on stdout, everything else on stderr as `withings: <what happened>; <what to do>`. Never print tokens, the client secret or the authorization code; the integration tests assert this on every run.
+
+**Compatibility.** A `withings-pull` timer reads `measure --all --category all -f jsonl`, `sleep-detail --since D --until D -f jsonl` and `intraday --since D --until D -f jsonl` into files other tools consume, so their bytes must not change. `tests/golden/` holds the old (pre-library) CLI's output for fake bodies, generated by the old code (see its README; never regenerate them from the new code), and `tests/golden.rs` serves each body for exactly the form the old CLI sent and compares stdout in every format. This depends on serde_json's `preserve_order` in the CLI's `Cargo.toml`. An old `tokens.json` (Unix `expires_at`) is read by the library and rewritten at the next refresh.
+
+`tests/cli.rs` runs the built binary (`CARGO_BIN_EXE_withings`) with a cleared environment, `XDG_CONFIG_HOME` / `HOME` in a tempdir, `TZ=Asia/Tokyo`, `WITHINGS_NOW` pinned and every URL pointed at wiremock; `tests/common` bounds every run with a timeout, matches request forms exactly (`FormIs`), and checks every run's output for secrets.
 
 ## Library architecture (`crates/withings/src/`)
 
@@ -50,13 +58,13 @@ Ported from `ouraring` (oura-rs): same module split, same conventions, adapted t
 - `error.rs`: `Error`, `ReauthReason`, `Result`. `decode_reason.rs`: `DecodeReason` / `JsonKind` (ported unchanged).
 - `pages.rs`: `Pages<T>` / `Page<T>`, the lazy pager over `more` (bool or 0/1) and `offset`. `MAX_PAGES` (100) pages, a repeated offset, or `more` without an offset end paging with `Error::InvalidResponse`; the pager is finished afterwards. Paging tests wrap calls in `within_test_timeout` so a looping pager fails instead of hanging.
 - `raw.rs`: `Raw::call(service, action, params)` → the envelope's `body` as `Value`, and `Raw::list(.., list_key)` → `Pages<Value>`. `validate_service` allows only `[v2/]name` with `name` in `[A-Za-z0-9_]+` (no `..`, no leading slash, no query); `action` and, for `list`, `offset` may not be passed as parameters.
-- `range.rs`: `DayRange` (inclusive civil days, either end open), `DayWindow`, `DEFAULT_SPAN_DAYS`, `SLEEP_DAY_START`, and the crate-private `timestamp_params` / `ymd_params`. The two date conventions:
+- `range.rs`: `DayRange` (inclusive civil days, either end open), `DayWindow`, `DEFAULT_SPAN_DAYS`, `SLEEP_DAY_START`, the crate-private `timestamp_params` / `ymd_params`, and `DayRange::ymd_params`, the public twin of the latter (the CLI sends it through `Raw`). The two date conventions:
   - Unix `startdate` / `enddate` (`measure getmeas`, and per day for `v2/sleep get` and `getintradayactivity`): the start of the first day and the last second of the last day in the given `TimeZone`. A local time in a DST gap is skipped, a fold takes the earlier instant (what the CLI's chrono `earliest()` did).
   - `startdateymd` / `enddateymd` (the paged v2 services): always both; an open end is `today`, an open start covers `DEFAULT_SPAN_DAYS`. With only `lastupdate` and no day, no dates are sent.
   - `day_windows`: one window per day; day D starts at D 00:00 + `day_start` (`SLEEP_DAY_START` = -12 h for sleep: a sleep day is the night that ends on it) and ends one second before the next.
 - `endpoints.rs`: the typed `Client` methods and their request builders: `MeasureRequest` (`list(&tz)`), `DailyRequest<T>` (`list(today)`), `DayByDayRequest<T>` (`per_day(today, &tz)`), and `PerDay<T>` / `Day<T>`, which send one request per `DayWindow` (`startdate`, `enddate`, then `data_fields`) and consume a day only after it decoded.
 - `models/`: one file per response; see "Models" below. `wire.rs` holds the key-order machinery.
-- `offset_datetime.rs`: `OffsetDateTime` (an instant plus the offset to show it in), formatted as RFC 3339 with a numeric offset, exactly as the CLI's chrono output.
+- `offset_datetime.rs`: `OffsetDateTime` (an instant plus the offset to show it in), formatted as RFC 3339 with a numeric offset, exactly as the old CLI's chrono output.
 - `spec_conformance.rs`: a `#[cfg(test)]` module (it needs the crate-private `FIELDS` / `KNOWN` lists) that reads `spec/openapi.yaml` with `yaml-rust2`; see "Spec conformance" below.
 - `unknown.rs`: `UnknownValue`, held by `Scope::Unknown`, and `UnknownId`, held by the numeric enums.
 - `oauth/`: see below.
@@ -135,7 +143,7 @@ What Withings does not offer, from `spec/openapi.yaml` (downloaded 2026-12-06; s
 
 ## Withings API behavior that shapes the code
 
-- Register apps on **Europe Cloud**; US Cloud requires a contract. Withings rejects a `localhost` callback because its servers fetch the callback URL to check it. In practice this means `withings auth --manual` with a public HTTPS redirect. Authorization codes expire after 30 seconds, so the code is exchanged right away.
-- Access tokens last 3 hours. The refresh token is **rotated on every refresh**, so the new token must be saved (`fresh_tokens` does this).
+- Register apps on **Europe Cloud**; US Cloud requires a contract. Withings rejects a `localhost` callback because its servers fetch the callback URL to check it. In practice this means `withings login --manual` with a public HTTPS redirect. Authorization codes expire after 30 seconds, so the code is exchanged right away.
+- Access tokens last 3 hours. The refresh token is **rotated on every refresh**, so the new token must be saved (`RefreshingTokenSource` saves it before using it).
 - Rate limit is about one request per user every 10 minutes for polling (status 601). Use `--lastupdate` for incremental fetches.
 - Data synced in from Apple Health (HealthKit) does **not** show up in the daily aggregate endpoints (`v2/sleep getsummary`, `v2/measure getactivity`). These return empty for it. The data is available from `v2/sleep get` (per-segment sleep) and `v2/measure getintradayactivity`. Request long `v2/sleep get` ranges one day at a time, because long ranges come back truncated.

@@ -1,0 +1,24 @@
+[
+  {
+    "service": "measure",
+    "form": [
+      [
+        "action",
+        "getmeas"
+      ]
+    ]
+  },
+  {
+    "service": "measure",
+    "form": [
+      [
+        "action",
+        "getmeas"
+      ],
+      [
+        "offset",
+        "2"
+      ]
+    ]
+  }
+]

@@ -1,0 +1,31 @@
+[
+  {
+    "service": "measure",
+    "form": [
+      [
+        "action",
+        "getmeas"
+      ],
+      [
+        "startdate",
+        "1793458800"
+      ],
+      [
+        "enddate",
+        "1795013999"
+      ],
+      [
+        "lastupdate",
+        "1794000000"
+      ],
+      [
+        "meastypes",
+        "1,6,76"
+      ],
+      [
+        "category",
+        "1"
+      ]
+    ]
+  }
+]

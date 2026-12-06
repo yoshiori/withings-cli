@@ -1,0 +1,19 @@
+{
+  "args": ["intraday", "--since", "2026-11-17", "--until", "2026-11-19"],
+  "bodies": [
+    {
+      "series": {
+        "1794844860": {"heart_rate": 63, "model": "HealthKit other step tracker", "model_id": 1059, "deviceid": null},
+        "1794844800": {"steps": 12, "distance": 9.5, "calories": 0.61, "duration": 60, "model": "HealthKit other step tracker", "model_id": 1059, "deviceid": null},
+        "1794848400": {"calories": 1.0, "model": "HealthKit step Apple Watch tracker", "model_id": 1058},
+        "1794845000": {"steps": 0, "elevation": 0, "heart_rate": 71, "spo2_auto": 97, "rmssd": 30.25, "sdnn1": 40, "hrv_quality": 2, "model": "ScanWatch", "model_id": 93, "deviceid": "fake0device0id"},
+        "1794846000": []
+      }
+    },
+    {"series": []},
+    {"series": {
+      "1795014000": {"steps": 230, "distance": 171.25, "model": "HealthKit step Apple Watch tracker", "model_id": 1058},
+      "1795013940": {"heart_rate": 88, "model": "HealthKit step Apple Watch tracker", "model_id": 1058}
+    }}
+  ]
+}

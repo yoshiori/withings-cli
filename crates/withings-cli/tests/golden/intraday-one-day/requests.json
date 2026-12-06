@@ -1,0 +1,23 @@
+[
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getintradayactivity"
+      ],
+      [
+        "startdate",
+        "1794841200"
+      ],
+      [
+        "enddate",
+        "1794927599"
+      ],
+      [
+        "data_fields",
+        "steps,heart_rate"
+      ]
+    ]
+  }
+]

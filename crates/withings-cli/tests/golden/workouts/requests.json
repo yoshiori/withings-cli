@@ -1,0 +1,32 @@
+[
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getworkouts"
+      ],
+      [
+        "lastupdate",
+        "1794000000"
+      ]
+    ]
+  },
+  {
+    "service": "v2/measure",
+    "form": [
+      [
+        "action",
+        "getworkouts"
+      ],
+      [
+        "lastupdate",
+        "1794000000"
+      ],
+      [
+        "offset",
+        "1"
+      ]
+    ]
+  }
+]

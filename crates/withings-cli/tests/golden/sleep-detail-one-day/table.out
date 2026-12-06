@@ -1,0 +1,9 @@
+start                      end                        state    model                               model_id  hr.1794842800  hr.1794843100  hash_deviceid  hr.1794844000  rr.1794844000  sdnn_1.1794846600  snoring.1794846600
+2026-11-17T00:13:20+09:00  2026-11-17T00:26:00+09:00  state_9  Sleep Analyzer                      63
+2026-11-17T00:25:00+09:00  2026-11-17T00:26:00+09:00           Sleep Analyzer
+2026-11-17T00:26:00+09:00  2026-11-17T00:40:00+09:00  light    HealthKit step Apple Watch tracker  1058      58             56
+2026-11-17T00:26:00+09:00  2026-11-17T00:50:00+09:00  light    HealthKit other step tracker        1059
+2026-11-17T00:40:00+09:00  2026-11-17T01:20:00+09:00  deep     HealthKit step Apple Watch tracker  1058                                                   52             13
+2026-11-17T01:20:00+09:00  2026-11-17T01:45:00+09:00  rem      HealthKit step Apple Watch tracker  1058                                                                                 42.5               0
+2026-11-17T01:45:00+09:00  2026-11-17T01:50:00+09:00  awake    HealthKit step Apple Watch tracker  1058
+2026-11-17T11:53:20+09:00  2026-11-17T12:10:00+09:00  light    HealthKit step Apple Watch tracker  1058

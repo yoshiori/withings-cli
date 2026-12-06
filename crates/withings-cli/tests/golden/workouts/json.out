@@ -1,0 +1,40 @@
+[
+  {
+    "id": 7001,
+    "category": 1,
+    "timezone": "Asia/Tokyo",
+    "model": 1058,
+    "attrib": 7,
+    "startdate": 1794200000,
+    "enddate": 1794203600,
+    "date": "2026-11-09",
+    "deviceid": null,
+    "data": {
+      "calories": 500,
+      "intensity": 30,
+      "manual_distance": 0,
+      "manual_calories": 0,
+      "hr_average": 120,
+      "hr_min": 80,
+      "hr_max": 160,
+      "steps": 4000,
+      "distance": 2800.5,
+      "elevation": 3
+    },
+    "modified": 1794203700
+  },
+  {
+    "id": 7002,
+    "category": 6,
+    "timezone": "Asia/Tokyo",
+    "model": 1058,
+    "startdate": 1794400000,
+    "enddate": 1794407200,
+    "date": "2026-11-11",
+    "data": {
+      "calories": 812.75,
+      "distance": 42195
+    },
+    "modified": 1794407300
+  }
+]

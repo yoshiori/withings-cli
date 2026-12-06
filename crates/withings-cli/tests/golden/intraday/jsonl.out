@@ -1,0 +1,7 @@
+{"time":"2026-11-17T01:00:00+09:00","steps":12,"distance":9.5,"calories":0.61,"duration":60,"model":"HealthKit other step tracker","model_id":1059,"deviceid":null}
+{"time":"2026-11-17T01:01:00+09:00","heart_rate":63,"model":"HealthKit other step tracker","model_id":1059,"deviceid":null}
+{"time":"2026-11-17T01:03:20+09:00","steps":0,"elevation":0,"heart_rate":71,"spo2_auto":97,"rmssd":30.25,"sdnn1":40,"hrv_quality":2,"model":"ScanWatch","model_id":93,"deviceid":"fake0device0id"}
+{"time":"2026-11-17T01:20:00+09:00"}
+{"time":"2026-11-17T02:00:00+09:00","calories":1.0,"model":"HealthKit step Apple Watch tracker","model_id":1058}
+{"time":"2026-11-18T23:59:00+09:00","heart_rate":88,"model":"HealthKit step Apple Watch tracker","model_id":1058}
+{"time":"2026-11-19T00:00:00+09:00","steps":230,"distance":171.25,"model":"HealthKit step Apple Watch tracker","model_id":1058}
